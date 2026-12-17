@@ -1,0 +1,616 @@
+#!/usr/bin/env python3
+"""Rebuild every number, figure and page in this repository.
+
+Nothing in the README or the docs page is typed in by hand: the tables are
+written between markers from the dictionary built here, and docs/index.html is
+generated from the same dictionary. Run it with `python bench.py`.
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+import math
+import pathlib
+import shutil
+
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import numpy as np
+
+from fluidlab import fluids, network, pump, transient
+from fluidlab.fluids import G, WATER_20C
+
+ROOT = pathlib.Path(__file__).resolve().parent
+FIG = ROOT / "figures"
+RES = ROOT / "results"
+DOCS = ROOT / "docs"
+
+DN = {50: 0.0525, 65: 0.0680, 80: 0.0800, 100: 0.1023}
+EPS = 4.5e-5
+LPS = 1e-3
+
+
+def dn_label(d: float) -> str:
+    for label, value in DN.items():
+        if abs(value - d) < 1e-9:
+            return f"DN{label}"
+    return f"{d * 1000:.1f} mm"
+
+
+# --------------------------------------------------------------------------
+# case 1: friction in one pipe
+# --------------------------------------------------------------------------
+
+def friction_case() -> dict:
+    d = DN[50]
+    rows = []
+    for q_lps in (1.0, 2.0, 3.0, 5.0, 8.0):
+        q = q_lps * LPS
+        loss = fluids.head_loss(q, d, 100.0, WATER_20C, EPS, 2.0)
+        re = loss["reynolds"]
+        sj = fluids.swamee_jain(EPS / d, re) if re >= fluids.LAMINAR_LIMIT else None
+        rows.append({
+            "q_lps": q_lps,
+            "v": loss["velocity"],
+            "re": re,
+            "f": loss["friction_factor"],
+            "f_swamee_jain": sj,
+            "h_friction_100m": loss["h_friction"],
+            "h_minor": loss["h_minor"],
+            "gradient": loss["gradient"],
+        })
+    return {"d": d, "label": dn_label(d), "rows": rows}
+
+
+# --------------------------------------------------------------------------
+# case 2: sizing
+# --------------------------------------------------------------------------
+
+def sizing_case() -> dict:
+    q = 5.0 * LPS
+    by_velocity = []
+    for v in (1.0, 1.5, 2.0):
+        d = fluids.diameter_for_velocity(q, v)
+        fits = [label for label, value in DN.items() if value >= d]
+        by_velocity.append({
+            "v_target": v,
+            "d_required": d,
+            "next_dn": f"DN{min(fits)}" if fits else "above DN100",
+        })
+    by_gradient = []
+    for label, d in DN.items():
+        loss = fluids.head_loss(q, d, 100.0, WATER_20C, EPS)
+        by_gradient.append({
+            "dn": f"DN{label}",
+            "v": loss["velocity"],
+            "gradient": loss["gradient"],
+            "h_per_100m": loss["h_friction"],
+        })
+    d_for_20 = fluids.diameter_for_gradient(q, 0.02)
+    return {"q_lps": 5.0, "by_velocity": by_velocity, "by_gradient": by_gradient,
+            "d_for_20_per_100m": d_for_20}
+
+
+# --------------------------------------------------------------------------
+# case 3: pump against a real system curve
+# --------------------------------------------------------------------------
+
+def make_pump() -> pump.Pump:
+    return pump.Pump("45-10", h0=45.0, a=90000.0, q_bep=0.010, eta_bep=0.72)
+
+
+def make_system() -> pump.PipeSystem:
+    return pump.PipeSystem(h_static=12.0, length=180.0, d=DN[80],
+                           roughness=EPS, k_minor=8.0)
+
+
+def pump_case() -> dict:
+    p, s = make_pump(), make_system()
+    op = pump.operating_point(p, s)
+    speeds = []
+    for ratio in (0.7, 0.8, 0.9, 1.0, 1.1):
+        ps = p.at_speed(ratio)
+        ops = pump.operating_point(ps, s)
+        speeds.append({"ratio": ratio, **{k: ops[k] for k in
+                      ("q", "head", "efficiency", "shaft_power", "velocity")}})
+    return {
+        "pump": {"h0": p.h0, "a": p.a, "q_bep": p.q_bep, "eta_bep": p.eta_bep},
+        "system": {"h_static": s.h_static, "length": s.length,
+                   "d": s.d, "k_minor": s.k_minor},
+        "op": op,
+        "speeds": speeds,
+    }
+
+
+# --------------------------------------------------------------------------
+# case 4: a looped network
+# --------------------------------------------------------------------------
+
+def make_network() -> network.Network:
+    return network.Network(
+        nodes={"S": 0.0, "A": 3.0 * LPS, "B": 2.0 * LPS, "C": 2.0 * LPS, "D": 3.0 * LPS},
+        source="S", source_head=0.0,
+        pipes=[
+            network.Pipe("S-A", "S", "A", 120.0, DN[100]),
+            network.Pipe("A-B", "A", "B", 80.0, DN[80]),
+            network.Pipe("B-C", "B", "C", 100.0, DN[80]),
+            network.Pipe("C-A", "C", "A", 60.0, DN[65]),
+            network.Pipe("A-D", "A", "D", 90.0, DN[65]),
+            network.Pipe("C-D", "C", "D", 70.0, DN[65]),
+        ])
+
+
+def parallel_split_independent(total: float, d1: float, l1: float,
+                               d2: float, l2: float) -> float:
+    """Flow in pipe 1 of a two-pipe parallel pair, by bisection on head."""
+    lo, hi = 0.0, total
+    for _ in range(300):
+        mid = 0.5 * (lo + hi)
+        h1 = fluids.head_loss(mid, d1, l1)["h_total"]
+        h2 = fluids.head_loss(total - mid, d2, l2)["h_total"]
+        if h1 < h2:
+            lo = mid
+        else:
+            hi = mid
+    return 0.5 * (lo + hi)
+
+
+def network_case() -> dict:
+    net = make_network()
+    result = network.solve(net)
+    pipes = result["pipes"]
+    heads = result["heads"]
+
+    par = network.Network(
+        nodes={"S": 0.0, "T": 10.0 * LPS}, source="S", source_head=0.0,
+        pipes=[network.Pipe("P1", "S", "T", 100.0, DN[80]),
+               network.Pipe("P2", "S", "T", 60.0, DN[50])])
+    par_result = network.solve(par)
+    independent = parallel_split_independent(10.0 * LPS, DN[80], 100.0, DN[50], 60.0)
+
+    return {
+        "pipes": pipes,
+        "heads": heads,
+        "supply": result["source_supply"],
+        "iterations": result["iterations"],
+        "continuity_residual": result["continuity_residual"],
+        "loop_residual": result["loop_residual"],
+        "loops": result["loops"],
+        "parallel": {
+            "solver_q1": par_result["flows"][0],
+            "independent_q1": independent,
+            "difference": par_result["flows"][0] - independent,
+        },
+    }
+
+
+# --------------------------------------------------------------------------
+# case 5: tank filling and a laminar drain
+# --------------------------------------------------------------------------
+
+def transient_case() -> dict:
+    p = make_pump()
+    runs = []
+    for dt in (10.0, 5.0, 2.5, 1.25):
+        run = transient.fill(p, tank_d=2.0, level0=1.0, level_target=4.0,
+                             pipe_length=60.0, pipe_d=DN[50], dt=dt)
+        runs.append({"dt": dt, "t_fill": run["t_fill"], "reached": run["reached"],
+                     "points": len(run["trace"])})
+    fine = transient.fill(p, tank_d=2.0, level0=1.0, level_target=4.0,
+                          pipe_length=60.0, pipe_d=DN[50], dt=1.25)
+    euler = transient.fill(p, tank_d=2.0, level0=1.0, level_target=4.0,
+                           pipe_length=60.0, pipe_d=DN[50], dt=10.0, method="euler")
+    area = transient.tank_area(2.0)
+    integral = 0.0
+    for (t0, h0, q0), (t1, h1, q1) in zip(fine["trace"], fine["trace"][1:]):
+        integral += 0.5 * (q0 + q1) * (t1 - t0)
+    volume_error = (integral - area * (4.0 - 1.0)) / (area * (4.0 - 1.0))
+
+    drain = transient.drain_laminar(0.10, 0.8, 0.008, 124.5, dt=5.0, t_end=3000.0)
+    t_end, h_end = drain["trace"][-1][0], drain["trace"][-1][1]
+    analytic = 0.8 * math.exp(-t_end / drain["tau"])
+    return {
+        "fill_runs": runs,
+        "fill_euler": {"t_fill": euler["t_fill"], "dt": euler["dt"]},
+        "fill_volume_error": volume_error,
+        "fill_fine_trace": [[t, h, q] for t, h, q in fine["trace"]],
+        "drain_trace": [[t, h, q] for t, h, q in drain["trace"]],
+        "drain_tau": drain["tau"],
+        "drain_end": {"t": t_end, "h": h_end, "analytic": analytic,
+                      "rel_error": (h_end - analytic) / analytic},
+    }
+
+
+# --------------------------------------------------------------------------
+# the checks
+# --------------------------------------------------------------------------
+
+def verification(fr: dict, pc: dict, nc: dict, tc: dict) -> list:
+    laminar_worst = 0.0
+    for q in (1e-5, 2e-5, 3e-5):
+        re = fluids.reynolds(q, 0.02, WATER_20C)
+        laminar_worst = max(laminar_worst,
+                            abs(fluids.friction_factor(q, 0.02, WATER_20C, EPS) - 64.0 / re))
+    colebrook_worst = 0.0
+    sj_worst = 0.0
+    for rel in (0.0, 1e-4, 1e-3, 1e-2):
+        for re in (4e3, 2e4, 1e5, 1e6, 1e7):
+            f = fluids.colebrook(rel, re)
+            colebrook_worst = max(colebrook_worst, abs(fluids.colebrook_residual(rel, re, f)))
+            sj_worst = max(sj_worst, abs(fluids.swamee_jain(rel, re) - f) / f)
+    return [
+        {"check": "laminar friction factor against 64/Re",
+         "measured": laminar_worst, "unit": "-", "how": "absolute difference, Re = 500 to 2200"},
+        {"check": "Colebrook root, 1/sqrt(f) + 2 log10(e/3.7D + 2.51/(Re sqrt f))",
+         "measured": colebrook_worst, "unit": "-", "how": "worst residual over 20 (roughness, Re) pairs"},
+        {"check": "Swamee-Jain against the Colebrook root",
+         "measured": 100.0 * sj_worst, "unit": "%", "how": "worst relative difference; it is only the Newton start"},
+        {"check": "operating point: pump head minus system head",
+         "measured": abs(pc["op"]["residual"]), "unit": "m", "how": "at the returned flow"},
+        {"check": "network continuity at every node",
+         "measured": nc["continuity_residual"], "unit": "m3/s", "how": "flow in minus flow out minus demand"},
+        {"check": "network head balance around both loops",
+         "measured": nc["loop_residual"], "unit": "m", "how": "sum of head changes round the closed loop"},
+        {"check": "parallel split against an independent bisection",
+         "measured": abs(nc["parallel"]["difference"]) * 1000.0, "unit": "L/s",
+         "how": "two pipes S-T, solver against a bisection on equal head loss"},
+        {"check": "tank fill time, RK4 at dt = 10 s against dt = 1.25 s",
+         "measured": abs(tc["fill_runs"][0]["t_fill"] - tc["fill_runs"][-1]["t_fill"]),
+         "unit": "s", "how": "same model, two step sizes"},
+        {"check": "tank fill time, Euler at dt = 10 s against RK4 at dt = 1.25 s",
+         "measured": abs(tc["fill_euler"]["t_fill"] - tc["fill_runs"][-1]["t_fill"]),
+         "unit": "s", "how": "what the integrator is worth on the same model"},
+        {"check": "tank fill, volume delivered against level rise",
+         "measured": abs(tc["fill_volume_error"]) * 100.0, "unit": "%",
+         "how": "trapezoid of flow against tank area times level change"},
+        {"check": "laminar drain against h = h0 exp(-t/tau)",
+         "measured": abs(tc["drain_end"]["rel_error"]) * 100.0, "unit": "%",
+         "how": "tau from Hagen-Poiseuille, 3000 s of drain at dt = 5 s"},
+    ]
+
+
+# --------------------------------------------------------------------------
+# figures
+# --------------------------------------------------------------------------
+
+def fig_friction(fr: dict) -> None:
+    fig, ax = plt.subplots(figsize=(7.2, 4.6))
+    re = np.logspace(2, 7, 400)
+    ax.loglog(re[re < fluids.LAMINAR_LIMIT], 64.0 / re[re < fluids.LAMINAR_LIMIT],
+              color="0.25", lw=2, label="64/Re (laminar)")
+    turbulent = re[re >= fluids.LAMINAR_LIMIT]
+    for rel, style in ((0.0, "-"), (1e-3, "--"), (5e-3, ":")):
+        f = [fluids.colebrook(rel, r) for r in turbulent]
+        ax.loglog(turbulent, f, style, color="0.15",
+                  label=f"Colebrook, e/D = {rel:g}")
+    rows = fr["rows"]
+    ax.loglog([r["re"] for r in rows], [r["f"] for r in rows], "o", ms=6,
+              color="#b3261e", label=f"{fr['label']} at 1-8 L/s")
+    ax.set_xlabel("Reynolds number, Re")
+    ax.set_ylabel("friction factor, f")
+    ax.set_title("Friction factor: the model the pipe table is built on")
+    ax.grid(True, which="both", alpha=0.3)
+    ax.legend(fontsize=8, loc="lower left")
+    fig.tight_layout()
+    fig.savefig(FIG / "friction.png", dpi=140)
+    plt.close(fig)
+
+
+def fig_pump(pc: dict) -> None:
+    p, s = make_pump(), make_system()
+    q = np.linspace(0.0, 0.020, 300)
+    fig, ax = plt.subplots(figsize=(7.2, 4.6))
+    ax.plot(q * 1000, [p.head(x) for x in q], color="#1a5fb4", lw=2,
+            label="pump curve, 1.0 n")
+    slow = p.at_speed(0.8)
+    ax.plot(q * 1000, [slow.head(x) for x in q], color="#1a5fb4", lw=1.4, ls="--",
+            label="pump curve, 0.8 n")
+    ax.plot(q * 1000, [s.head(x) for x in q], color="#b3261e", lw=2,
+            label="system curve (pipe + 8 K of fittings)")
+    ax.axhline(s.h_static, color="0.5", lw=1, ls=":")
+    ax.annotate("static lift 12 m", (0.4, s.h_static + 1.2), fontsize=8, color="0.35")
+    for ratio, marker in ((1.0, "o"), (0.8, "s")):
+        ops = pump.operating_point(p.at_speed(ratio), s)
+        ax.plot(ops["q"] * 1000, ops["head"], marker, ms=9, color="black", zorder=5)
+        ax.annotate(f"{ratio:.1f} n: {ops['q'] * 1000:.2f} L/s, {ops['head']:.1f} m",
+                    (ops["q"] * 1000, ops["head"]),
+                    xytext=(ops["q"] * 1000 + 0.6, ops["head"] + 2.6), fontsize=8,
+                    arrowprops=dict(arrowstyle="-", color="0.4", lw=0.8))
+    ax.set_xlabel("flow, L/s")
+    ax.set_ylabel("head, m")
+    ax.set_title("Operating point: where the pump curve meets the real pipe")
+    ax.grid(alpha=0.3)
+    ax.legend(fontsize=8, loc="upper right")
+    ax.set_xlim(0, 20)
+    ax.set_ylim(0, 50)
+    fig.tight_layout()
+    fig.savefig(FIG / "pump.png", dpi=140)
+    plt.close(fig)
+
+
+def fig_network(nc: dict) -> None:
+    place = {"S": (0.0, 0.0), "A": (2.2, 1.4), "B": (4.6, 2.4),
+             "C": (5.4, 0.4), "D": (3.4, -1.1)}
+    fig, ax = plt.subplots(figsize=(7.2, 4.8))
+    for row in nc["pipes"]:
+        x0, y0 = place[row["start"]]
+        x1, y1 = place[row["end"]]
+        ax.plot([x0, x1], [y0, y1], color="0.35", lw=2.4)
+        mx, my = 0.5 * (x0 + x1), 0.5 * (y0 + y1)
+        dx, dy = x1 - x0, y1 - y0
+        norm = math.hypot(dx, dy)
+        q = row["q"]
+        ux, uy = dx / norm, dy / norm
+        if q < 0:
+            ux, uy = -ux, -uy
+        ax.annotate("", xy=(mx + 0.35 * ux, my + 0.35 * uy),
+                    xytext=(mx - 0.35 * ux, my - 0.35 * uy),
+                    arrowprops=dict(arrowstyle="-|>", color="#1a5fb4", lw=1.6))
+        px, py = -uy, ux  # perpendicular, so the label leaves the pipe clear
+        ax.text(mx + 0.22 * px, my + 0.22 * py, f"{abs(q) * 1000:.2f} L/s",
+                fontsize=8, color="#1a5fb4", ha="center", va="center",
+                bbox=dict(boxstyle="round,pad=0.15", fc="white", ec="none", alpha=0.85))
+    cx = sum(x for x, _ in place.values()) / len(place)
+    cy = sum(y for _, y in place.values()) / len(place)
+    for name, (x, y) in place.items():
+        head = nc["heads"][name]
+        ax.plot(x, y, "o", ms=11, color="#b3261e", zorder=5)
+        dx, dy = x - cx, y - cy
+        norm = math.hypot(dx, dy) or 1.0
+        ax.text(x + 0.34 * dx / norm, y + 0.34 * dy / norm,
+                f"{name}  {head:.2f} m", fontsize=9, ha="center", va="center",
+                fontweight="bold")
+    ax.set_title("A six-pipe looped network: flows from Hardy Cross, heads from the source",
+                 pad=16)
+    ax.set_aspect("equal")
+    ax.set_xlim(-1.0, 6.9)
+    ax.set_ylim(-2.0, 3.0)
+    ax.axis("off")
+    fig.tight_layout()
+    fig.savefig(FIG / "network.png", dpi=140)
+    plt.close(fig)
+
+
+def fig_tank(tc: dict) -> None:
+    fig, axes = plt.subplots(1, 2, figsize=(9.6, 4.0))
+    fine = np.array(tc["fill_fine_trace"])
+    axes[0].plot(fine[:, 0] / 60.0, fine[:, 1], color="#1a5fb4", lw=2)
+    axes[0].axhline(4.0, color="0.5", ls=":", lw=1)
+    axes[0].set_xlabel("time, min")
+    axes[0].set_ylabel("level, m")
+    axes[0].set_title("Tank filling through a DN50 pipe")
+    axes[0].grid(alpha=0.3)
+    axes[0].annotate(f"{tc['fill_runs'][-1]['t_fill']:.0f} s to 4 m",
+                     (fine[-1, 0] / 60.0 * 0.45, 1.4), fontsize=9)
+
+    drain = np.array(tc["drain_trace"])
+    axes[1].plot(drain[:, 0], drain[:, 1], color="#1a5fb4", lw=2, label="simulated")
+    tau = tc["drain_tau"]
+    axes[1].plot(drain[:, 0], 0.8 * np.exp(-drain[:, 0] / tau), "--", color="#b3261e",
+                 lw=1.4, label="0.8 exp(-t/tau), Hagen-Poiseuille tau")
+    axes[1].set_xlabel("time, s")
+    axes[1].set_ylabel("level, m")
+    axes[1].set_title("Laminar drain against h0 exp(-t/tau)")
+    axes[1].legend(fontsize=8)
+    axes[1].grid(alpha=0.3)
+    fig.tight_layout()
+    fig.savefig(FIG / "tank.png", dpi=140)
+    plt.close(fig)
+
+
+# --------------------------------------------------------------------------
+# text output
+# --------------------------------------------------------------------------
+
+def md_friction(fr: dict) -> str:
+    lines = ["| Flow (L/s) | Velocity (m/s) | Reynolds | f (Colebrook) | f (Swamee-Jain) |"
+             " Friction head per 100 m (m) | Fittings, K = 2 (m) |",
+             "| ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
+    for r in fr["rows"]:
+        sj = f"{r['f_swamee_jain']:.5f}" if r["f_swamee_jain"] else "laminar"
+        lines.append(f"| {r['q_lps']:.0f} | {r['v']:.2f} | {r['re']:.0f} | {r['f']:.5f} |"
+                     f" {sj} | {r['h_friction_100m']:.2f} | {r['h_minor']:.2f} |")
+    return "\n".join(lines)
+
+
+def md_sizing(sc: dict) -> str:
+    lines = ["| Target velocity (m/s) | Diameter that gives it (mm) | Next size up |",
+             "| ---: | ---: | --- |"]
+    for r in sc["by_velocity"]:
+        lines.append(f"| {r['v_target']:.1f} | {r['d_required'] * 1000:.1f} | {r['next_dn']} |")
+    lines.append("")
+    lines.append("| Pipe | Velocity at 5 L/s (m/s) | Friction head per 100 m (m) |")
+    lines.append("| --- | ---: | ---: |")
+    for r in sc["by_gradient"]:
+        lines.append(f"| {r['dn']} | {r['v']:.2f} | {r['h_per_100m']:.2f} |")
+    return "\n".join(lines)
+
+
+def md_pump(pc: dict) -> str:
+    op = pc["op"]
+    lines = ["| Pump speed | Flow (L/s) | Head (m) | Efficiency | Shaft power (kW) | Velocity in DN80 (m/s) |",
+             "| ---: | ---: | ---: | ---: | ---: | ---: |"]
+    for r in pc["speeds"]:
+        lines.append(f"| {r['ratio']:.1f} n | {r['q'] * 1000:.2f} | {r['head']:.1f} |"
+                     f" {r['efficiency'] * 100:.0f}% | {r['shaft_power'] / 1000:.2f} |"
+                     f" {r['velocity']:.2f} |")
+    return "\n".join(lines)
+
+
+def md_network(nc: dict) -> str:
+    lines = ["| Pipe | Flow (L/s) | Velocity (m/s) | Head loss (m) |",
+             "| --- | ---: | ---: | ---: |"]
+    for r in nc["pipes"]:
+        lines.append(f"| {r['name']} | {r['q'] * 1000:.2f} | {r['velocity']:.2f} |"
+                     f" {r['h_total']:.2f} |")
+    lines.append("")
+    lines.append("| Node | Head (m) | Demand (L/s) |")
+    lines.append("| --- | ---: | ---: |")
+    demands = {"S": 0.0, "A": 3.0, "B": 2.0, "C": 2.0, "D": 3.0}
+    for name, head in nc["heads"].items():
+        lines.append(f"| {name} | {head:.2f} | {demands[name]:.0f} |")
+    return "\n".join(lines)
+
+
+def md_verification(rows: list) -> str:
+    lines = ["| Check | Measured | Unit | How it was measured |", "| --- | ---: | --- | --- |"]
+    for r in rows:
+        value = r["measured"]
+        text = f"{value:.3e}" if (value != 0.0 and abs(value) < 1e-3) else f"{value:.4g}"
+        lines.append(f"| {r['check']} | {text} | {r['unit']} | {r['how']} |")
+    return "\n".join(lines)
+
+
+def md_transient(tc: dict) -> str:
+    lines = ["| Step (s) | Fill time to 4 m (s) | Points |", "| ---: | ---: | ---: |"]
+    for r in tc["fill_runs"]:
+        lines.append(f"| {r['dt']:.2f} | {r['t_fill']:.1f} | {r['points']} |")
+    return "\n".join(lines)
+
+
+def replace_block(path: pathlib.Path, name: str, text: str) -> None:
+    if not path.exists():
+        return
+    src = path.read_text()
+    start, end = f"<!-- {name}:start -->", f"<!-- {name}:end -->"
+    if start not in src or end not in src:
+        return
+    i = src.index(start) + len(start)
+    j = src.index(end)
+    path.write_text(src[:i] + "\n" + text.strip() + "\n" + src[j:])
+
+
+def data_uri(path: pathlib.Path) -> str:
+    """One self-contained page: the figures travel inside the HTML."""
+    return "data:image/png;base64," + base64.b64encode(path.read_bytes()).decode("ascii")
+
+
+def write_docs(data: dict) -> None:
+    DOCS.mkdir(exist_ok=True)
+    (DOCS / "figures").mkdir(exist_ok=True)
+    for name in ("friction.png", "pump.png", "network.png", "tank.png"):
+        shutil.copyfile(FIG / name, DOCS / "figures" / name)
+    images = {name: data_uri(FIG / name) for name in
+              ("friction.png", "pump.png", "network.png", "tank.png")}
+    op = data["pump"]["op"]
+    html = f"""<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FluidLab - pipe and pump sizing checked against Darcy-Weisbach</title>
+<style>
+:root {{ color-scheme: light; }}
+body {{ margin: 0; font: 16px/1.6 -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+        color: #1b1b1b; background: #fbfbfa; }}
+main {{ max-width: 900px; margin: 0 auto; padding: 40px 22px 80px; }}
+h1 {{ font-size: 30px; line-height: 1.2; margin: 0 0 6px; }}
+h2 {{ font-size: 20px; margin: 44px 0 10px; border-bottom: 1px solid #e3e3df; padding-bottom: 6px; }}
+p.lead {{ color: #4a4a4a; margin-top: 0; }}
+figure {{ margin: 20px 0; }}
+img {{ width: 100%; height: auto; border: 1px solid #e3e3df; border-radius: 4px; background: #fff; }}
+figcaption {{ font-size: 13px; color: #5b5b5b; margin-top: 6px; }}
+table {{ border-collapse: collapse; width: 100%; font-size: 14px; margin: 12px 0; }}
+th, td {{ text-align: left; padding: 6px 10px; border-bottom: 1px solid #e8e8e4; }}
+th {{ background: #f2f2ee; font-weight: 600; }}
+td.num, th.num {{ text-align: right; font-variant-numeric: tabular-nums; }}
+code {{ background: #f2f2ee; padding: 1px 5px; border-radius: 3px; font-size: 14px; }}
+.note {{ background: #fff8e6; border-left: 3px solid #d4a017; padding: 10px 14px; font-size: 14px; }}
+footer {{ margin-top: 48px; font-size: 13px; color: #6a6a6a; }}
+</style>
+</head>
+<body>
+<main>
+<h1>FluidLab</h1>
+<p class="lead">A water network sized two ways: the pipe that gives the velocity you asked for, and the
+pump that lands where the pipe actually puts it. Every number on this page is recomputed by
+<code>bench.py</code>, and every model has a closed-form check beside it.</p>
+
+<h2>The operating point</h2>
+<p>A pump is <code>H = {data['pump']['pump']['h0']:.0f} - {data['pump']['pump']['a']:.0f} Q^2</code>.
+The system is not a parabola fitted through two points: it is 180 m of DN80 with 8 velocity heads of
+fittings, and the friction factor is recomputed by Colebrook at every flow. The two curves meet at
+<strong>{op['q'] * 1000:.2f} L/s and {op['head']:.1f} m</strong>, at {op['efficiency'] * 100:.0f}% efficiency,
+which is {op['bep_fraction']:.2f} times the best-efficiency flow. Shaft power there is
+{op['shaft_power'] / 1000:.2f} kW.</p>
+<figure><img src="{images['pump.png']}" alt="Pump curve, system curve and operating points">
+<figcaption>The system curve bends because the friction factor falls with Reynolds number as the flow rises;
+a two-point parabola would miss the operating point.</figcaption></figure>
+
+<h2>Friction</h2>
+<figure><img src="{images['friction.png']}" alt="Friction factor against Reynolds number">
+<figcaption>Laminar 64/Re, Colebrook for three relative roughnesses, and the five flows the pipe table uses.</figcaption></figure>
+
+<h2>The network</h2>
+<p>Six pipes, two loops, 10 L/s drawn across four nodes. Hardy Cross closes each loop's head imbalance
+to {data['network']['loop_residual']:.1e} m in {data['network']['iterations']} passes, and continuity holds to
+{data['network']['continuity_residual']:.1e} m3/s at every node.</p>
+<figure><img src="{images['network.png']}" alt="Looped network with flows and heads">
+<figcaption>Flow direction and magnitude on every pipe, head at every node, from the source at 0 m.</figcaption></figure>
+
+<h2>Filling a tank</h2>
+<figure><img src="{images['tank.png']}" alt="Tank filling and a laminar drain">
+<figcaption>Left: the same pump filling a 2 m tank through 60 m of DN50, solved at each level.
+Right: a laminar drain against the closed form its time constant comes from.</figcaption></figure>
+
+<h2>What was checked</h2>
+<table>
+<tr><th>Check</th><th class="num">Measured</th><th>Unit</th></tr>
+{''.join(f'<tr><td>{r["check"]}</td><td class="num">{r["measured"]:.3g}</td><td>{r["unit"]}</td></tr>' for r in data['verification'])}
+</table>
+
+<p class="note">Limits: steady, incompressible, single-phase water; quasi-steady transients (no water
+hammer); no minor-loss database beyond the K you supply; the pump curve is a parabola, not a
+manufacturer's table; no NPSH or cavitation model.</p>
+
+<footer>Reproduce everything: <code>python bench.py</code> then <code>python -m unittest discover -s tests -v</code>.
+Source: <a href="https://github.com/youssef-volt/fluidlab">github.com/youssef-volt/fluidlab</a>.</footer>
+</main>
+</body>
+</html>
+"""
+    (DOCS / "index.html").write_text(html)
+
+
+def main() -> None:
+    FIG.mkdir(exist_ok=True)
+    RES.mkdir(exist_ok=True)
+    fr = friction_case()
+    sc = sizing_case()
+    pc = pump_case()
+    nc = network_case()
+    tc = transient_case()
+    checks = verification(fr, pc, nc, tc)
+    data = {"friction": fr, "sizing": sc, "pump": pc, "network": nc,
+            "transient": {k: v for k, v in tc.items() if not k.endswith("trace")},
+            "verification": checks}
+    (RES / "bench.json").write_text(json.dumps(data, indent=2))
+
+    fig_friction(fr)
+    fig_pump(pc)
+    fig_network(nc)
+    fig_tank(tc)
+
+    readme = ROOT / "README.md"
+    replace_block(readme, "friction", md_friction(fr))
+    replace_block(readme, "sizing", md_sizing(sc))
+    replace_block(readme, "pump", md_pump(pc))
+    replace_block(readme, "network", md_network(nc))
+    replace_block(readme, "transient", md_transient(tc))
+    replace_block(readme, "verification", md_verification(checks))
+    write_docs(data)
+
+    print(f"operating point {pc['op']['q'] * 1000:.3f} L/s at {pc['op']['head']:.3f} m,"
+          f" efficiency {pc['op']['efficiency'] * 100:.1f}%")
+    print(f"network: {nc['loops']} loops, {nc['iterations']} iterations,"
+          f" continuity {nc['continuity_residual']:.2e}, loop {nc['loop_residual']:.2e}")
+    print(f"fill to 4 m in {tc['fill_runs'][-1]['t_fill']:.1f} s at dt = 1.25 s")
+    print(f"drain: tau {tc['drain_tau']:.1f} s, end error {tc['drain_end']['rel_error'] * 100:.2f}%")
+    for r in checks:
+        print(f"  {r['check']}: {r['measured']:.3e} {r['unit']}")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,361 @@
+{
+  "friction": {
+    "d": 0.0525,
+    "label": "DN50",
+    "rows": [
+      {
+        "q_lps": 1.0,
+        "v": 0.46194632008531983,
+        "re": 24160.20746230662,
+        "f": 0.026671532062730065,
+        "f_swamee_jain": 0.02680751686640377,
+        "h_friction_100m": 0.5527401500419881,
+        "h_minor": 0.021760173213112407,
+        "gradient": 0.005745003232551005
+      },
+      {
+        "q_lps": 2.0,
+        "v": 0.9238926401706397,
+        "re": 48320.41492461324,
+        "f": 0.023740907619366994,
+        "f_swamee_jain": 0.02387600106796434,
+        "h_friction_100m": 1.968023855367337,
+        "h_minor": 0.08704069285244963,
+        "gradient": 0.020550645482197868
+      },
+      {
+        "q_lps": 3.0,
+        "v": 1.3858389602559595,
+        "re": 72480.62238691986,
+        "f": 0.022480618450986176,
+        "f_swamee_jain": 0.022625514857416432,
+        "h_friction_100m": 4.192989869411571,
+        "h_minor": 0.19584155891801167,
+        "gradient": 0.04388831428329583
+      },
+      {
+        "q_lps": 5.0,
+        "v": 2.3097316004265993,
+        "re": 120801.03731153309,
+        "f": 0.021286344466078026,
+        "f_swamee_jain": 0.02143948575494679,
+        "h_friction_100m": 11.028441491805584,
+        "h_minor": 0.5440043303278101,
+        "gradient": 0.11572445822133394
+      },
+      {
+        "q_lps": 8.0,
+        "v": 3.6955705606825586,
+        "re": 193281.65969845295,
+        "f": 0.020505589227741806,
+        "f_swamee_jain": 0.020656446290231743,
+        "h_friction_100m": 27.19726771398666,
+        "h_minor": 1.392651085639194,
+        "gradient": 0.2858991879962585
+      }
+    ]
+  },
+  "sizing": {
+    "q_lps": 5.0,
+    "by_velocity": [
+      {
+        "v_target": 1.0,
+        "d_required": 0.07978845608028654,
+        "next_dn": "DN80"
+      },
+      {
+        "v_target": 1.5,
+        "d_required": 0.065147001587056,
+        "next_dn": "DN65"
+      },
+      {
+        "v_target": 2.0,
+        "d_required": 0.05641895835477563,
+        "next_dn": "DN65"
+      }
+    ],
+    "by_gradient": [
+      {
+        "dn": "DN50",
+        "v": 2.3097316004265993,
+        "gradient": 0.11028441491805584,
+        "h_per_100m": 11.028441491805584
+      },
+      {
+        "dn": "DN65",
+        "v": 1.3767728641167416,
+        "gradient": 0.030043677747724387,
+        "h_per_100m": 3.004367774772439
+      },
+      {
+        "dn": "DN80",
+        "v": 0.9947183943243457,
+        "gradient": 0.013380535417611672,
+        "h_per_100m": 1.3380535417611672
+      },
+      {
+        "dn": "DN100",
+        "v": 0.6083154622256827,
+        "gradient": 0.00397932860003454,
+        "h_per_100m": 0.397932860003454
+      }
+    ],
+    "d_for_20_per_100m": 0.07378200322847667
+  },
+  "pump": {
+    "pump": {
+      "h0": 45.0,
+      "a": 90000.0,
+      "q_bep": 0.01,
+      "eta_bep": 0.72
+    },
+    "system": {
+      "h_static": 12.0,
+      "length": 180.0,
+      "d": 0.08,
+      "k_minor": 8.0
+    },
+    "op": {
+      "q": 0.013084880724636604,
+      "head": 29.59073067798301,
+      "system_head": 29.590730676337703,
+      "residual": 1.6453078899303364e-09,
+      "efficiency": 0.6514812785863118,
+      "shaft_power": 5817.83980182673,
+      "hydraulic_power": 3790.213712704413,
+      "velocity": 2.6031543088672215,
+      "bep_fraction": 1.3084880724636605
+    },
+    "speeds": [
+      {
+        "ratio": 0.7,
+        "q": 0.007120616282409174,
+        "head": 17.48671413828204,
+        "efficiency": 0.71978622924369,
+        "shaft_power": 1693.4036872215993,
+        "velocity": 1.4166015990075693
+      },
+      {
+        "ratio": 0.8,
+        "q": 0.009268304564408025,
+        "head": 21.068867745123605,
+        "efficiency": 0.7019032897338949,
+        "shaft_power": 2723.343711348189,
+        "velocity": 1.8438706068833914
+      },
+      {
+        "ratio": 0.9,
+        "q": 0.011228785757863083,
+        "head": 25.102293336361008,
+        "efficiency": 0.6758445692937484,
+        "shaft_power": 4082.6073084514173,
+        "velocity": 2.23389594785473
+      },
+      {
+        "ratio": 1.0,
+        "q": 0.013084880724636604,
+        "head": 29.59073067798301,
+        "efficiency": 0.6514812785863118,
+        "shaft_power": 5817.83980182673,
+        "velocity": 2.6031543088672215
+      },
+      {
+        "ratio": 1.1,
+        "q": 0.014875051794908362,
+        "head": 34.535955068891425,
+        "efficiency": 0.6306484378717339,
+        "shaft_power": 7974.085244524286,
+        "velocity": 2.9592975273845448
+      }
+    ]
+  },
+  "network": {
+    "pipes": [
+      {
+        "name": "S-A",
+        "start": "S",
+        "end": "A",
+        "q": 0.01,
+        "velocity": 1.2166309244513653,
+        "reynolds": 123989.33448397824,
+        "friction_factor": 0.0195198256461176,
+        "h_total": 1.7280192559845395
+      },
+      {
+        "name": "A-B",
+        "start": "A",
+        "end": "B",
+        "q": 0.0027549990172050253,
+        "velocity": 0.5480896397518666,
+        "reynolds": 43680.88450301903,
+        "friction_factor": 0.023282239561612603,
+        "h_total": 0.3565966575705342
+      },
+      {
+        "name": "B-C",
+        "start": "B",
+        "end": "C",
+        "q": 0.0007549990172050247,
+        "velocity": 0.15020228202212826,
+        "reynolds": 11970.612208741592,
+        "friction_factor": 0.030390953647487208,
+        "h_total": 0.04369751416599133
+      },
+      {
+        "name": "C-A",
+        "start": "C",
+        "end": "A",
+        "q": -0.0022218283345455817,
+        "velocity": 0.61179059194561,
+        "reynolds": 41443.98910563607,
+        "friction_factor": 0.023772891711746787,
+        "h_total": 0.40029417175768256
+      },
+      {
+        "name": "A-D",
+        "start": "A",
+        "end": "D",
+        "q": 0.002023172648249393,
+        "velocity": 0.5570898403065939,
+        "reynolds": 37738.4444554839,
+        "friction_factor": 0.024157177667582953,
+        "h_total": 0.5059173756381038
+      },
+      {
+        "name": "C-D",
+        "start": "C",
+        "end": "D",
+        "q": 0.000976827351750607,
+        "velocity": 0.268973878163451,
+        "reynolds": 18220.859593240977,
+        "friction_factor": 0.027816383875068688,
+        "h_total": 0.10562320388038299
+      }
+    ],
+    "heads": {
+      "S": 0.0,
+      "A": -1.7280192559845395,
+      "B": -2.0846159135550737,
+      "C": -2.128313427742222,
+      "D": -2.2339366316226434
+    },
+    "supply": 0.01,
+    "iterations": 14,
+    "continuity_residual": 4.336808689942018e-19,
+    "loop_residual": 2.1157020579920527e-11,
+    "loops": 2,
+    "parallel": {
+      "solver_q1": 0.007001955466312097,
+      "independent_q1": 0.007001955466312484,
+      "difference": -3.86843335142828e-16
+    }
+  },
+  "transient": {
+    "fill_runs": [
+      {
+        "dt": 10.0,
+        "t_fill": 842.9883139272129,
+        "reached": true,
+        "points": 86
+      },
+      {
+        "dt": 5.0,
+        "t_fill": 842.9879891392588,
+        "reached": true,
+        "points": 170
+      },
+      {
+        "dt": 2.5,
+        "t_fill": 842.9878797945133,
+        "reached": true,
+        "points": 339
+      },
+      {
+        "dt": 1.25,
+        "t_fill": 842.9878665367823,
+        "reached": true,
+        "points": 676
+      }
+    ],
+    "fill_euler": {
+      "t_fill": 842.8082529957207,
+      "dt": 10.0
+    },
+    "fill_volume_error": 9.421730840314009e-09,
+    "drain_tau": 995.6091108744457,
+    "drain_end": {
+      "t": 3000.0,
+      "h": 0.039306148833225155,
+      "analytic": 0.039306148832594756,
+      "rel_error": 1.6038165271668936e-11
+    }
+  },
+  "verification": [
+    {
+      "check": "laminar friction factor against 64/Re",
+      "measured": 0.0,
+      "unit": "-",
+      "how": "absolute difference, Re = 500 to 2200"
+    },
+    {
+      "check": "Colebrook root, 1/sqrt(f) + 2 log10(e/3.7D + 2.51/(Re sqrt f))",
+      "measured": 8.881784197001252e-16,
+      "unit": "-",
+      "how": "worst residual over 20 (roughness, Re) pairs"
+    },
+    {
+      "check": "Swamee-Jain against the Colebrook root",
+      "measured": 3.121730856364525,
+      "unit": "%",
+      "how": "worst relative difference; it is only the Newton start"
+    },
+    {
+      "check": "operating point: pump head minus system head",
+      "measured": 1.6453078899303364e-09,
+      "unit": "m",
+      "how": "at the returned flow"
+    },
+    {
+      "check": "network continuity at every node",
+      "measured": 4.336808689942018e-19,
+      "unit": "m3/s",
+      "how": "flow in minus flow out minus demand"
+    },
+    {
+      "check": "network head balance around both loops",
+      "measured": 2.1157020579920527e-11,
+      "unit": "m",
+      "how": "sum of head changes round the closed loop"
+    },
+    {
+      "check": "parallel split against an independent bisection",
+      "measured": 3.86843335142828e-13,
+      "unit": "L/s",
+      "how": "two pipes S-T, solver against a bisection on equal head loss"
+    },
+    {
+      "check": "tank fill time, RK4 at dt = 10 s against dt = 1.25 s",
+      "measured": 0.0004473904305086762,
+      "unit": "s",
+      "how": "same model, two step sizes"
+    },
+    {
+      "check": "tank fill time, Euler at dt = 10 s against RK4 at dt = 1.25 s",
+      "measured": 0.17961354106159888,
+      "unit": "s",
+      "how": "what the integrator is worth on the same model"
+    },
+    {
+      "check": "tank fill, volume delivered against level rise",
+      "measured": 9.421730840314009e-07,
+      "unit": "%",
+      "how": "trapezoid of flow against tank area times level change"
+    },
+    {
+      "check": "laminar drain against h = h0 exp(-t/tau)",
+      "measured": 1.6038165271668936e-09,
+      "unit": "%",
+      "how": "tau from Hagen-Poiseuille, 3000 s of drain at dt = 5 s"
+    }
+  ]
+}

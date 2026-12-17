@@ -1,0 +1,190 @@
+"""Checks that each number the library returns is the number the physics says.
+
+Run with:  python -m unittest discover -s tests -v
+"""
+
+import math
+import os
+import sys
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from fluidlab import fluids, network, pump, transient
+from fluidlab.fluids import G, WATER_20C
+
+
+class TestFriction(unittest.TestCase):
+    def test_laminar_is_sixty_four_over_re(self):
+        for q in (1e-5, 2e-5, 3e-5):
+            d = 0.02
+            re = fluids.reynolds(q, d, WATER_20C)
+            self.assertLess(re, fluids.LAMINAR_LIMIT)
+            self.assertAlmostEqual(
+                fluids.friction_factor(q, d, WATER_20C, 4.5e-5), 64.0 / re, places=12)
+
+    def test_colebrook_root_is_real(self):
+        for rel in (0.0, 1e-4, 1e-3, 5e-2):
+            for re in (4e3, 1e5, 1e6, 1e7):
+                f = fluids.colebrook(rel, re)
+                self.assertLess(abs(fluids.colebrook_residual(rel, re, f)), 1e-10,
+                                msg=f"rel={rel} re={re} f={f}")
+
+    def test_swamee_jain_is_close_enough_to_start_newton(self):
+        worst = 0.0
+        for rel in (0.0, 1e-4, 1e-3, 1e-2):
+            for re in (4e3, 2e4, 1e5, 1e6, 1e7):
+                f = fluids.colebrook(rel, re)
+                worst = max(worst, abs(fluids.swamee_jain(rel, re) - f) / f)
+        self.assertLess(worst, 0.05)
+
+    def test_head_loss_matches_darcy_weisbach(self):
+        q, d, length, k = 0.005, 0.0525, 120.0, 2.5
+        out = fluids.head_loss(q, d, length, WATER_20C, 4.5e-5, k)
+        v = 4.0 * q / (math.pi * d * d)
+        expected = (out["friction_factor"] * length / d + k) * v * v / (2.0 * G)
+        self.assertAlmostEqual(out["h_total"], expected, places=12)
+        self.assertAlmostEqual(out["velocity"], v, places=12)
+
+    def test_gradient_and_diameter_round_trip(self):
+        q, target = 0.005, 0.02
+        d = fluids.diameter_for_gradient(q, target)
+        self.assertAlmostEqual(
+            fluids.head_loss(q, d, 1.0)["gradient"] / target, 1.0, places=6)
+
+    def test_diameter_for_velocity_round_trip(self):
+        q, v_target = 0.005, 1.5
+        d = fluids.diameter_for_velocity(q, v_target)
+        self.assertAlmostEqual(fluids.velocity(q, d), v_target, places=12)
+
+
+class TestPump(unittest.TestCase):
+    def setUp(self):
+        self.pump = pump.Pump("test", 45.0, 90000.0, 0.010, 0.72)
+        self.system = pump.PipeSystem(12.0, 180.0, 0.080, 4.5e-5, 8.0)
+
+    def test_operating_point_balances_head(self):
+        op = pump.operating_point(self.pump, self.system)
+        self.assertLess(abs(op["residual"]), 1e-8)
+        self.assertAlmostEqual(op["head"], self.system.head(op["q"]), places=8)
+
+    def test_operating_point_agrees_with_a_scan(self):
+        op = pump.operating_point(self.pump, self.system)
+        lo, hi = 0.0, 0.05
+        f = lambda q: self.pump.head(q) - self.system.head(q)
+        for _ in range(200):
+            mid = 0.5 * (lo + hi)
+            if f(mid) > 0.0:
+                lo = mid
+            else:
+                hi = mid
+        self.assertAlmostEqual(op["q"], 0.5 * (lo + hi), places=9)
+
+    def test_affinity_laws(self):
+        slow = self.pump.at_speed(0.8)
+        for q in (0.002, 0.008, 0.012):
+            self.assertAlmostEqual(slow.head(0.8 * q), 0.64 * self.pump.head(q), places=10)
+
+    def test_shaft_power_is_hydraulic_over_efficiency(self):
+        q = 0.010
+        eta = self.pump.efficiency(q)
+        self.assertAlmostEqual(self.pump.shaft_power(q),
+                               self.pump.hydraulic_power(q) / eta, places=9)
+
+
+def two_pipe_loop_network():
+    return network.Network(
+        nodes={"S": 0.0, "A": 0.003, "B": 0.002, "C": 0.002, "D": 0.003},
+        source="S", source_head=0.0,
+        pipes=[
+            network.Pipe("S-A", "S", "A", 120.0, 0.100),
+            network.Pipe("A-B", "A", "B", 80.0, 0.080),
+            network.Pipe("B-C", "B", "C", 100.0, 0.080),
+            network.Pipe("C-A", "C", "A", 60.0, 0.065),
+            network.Pipe("A-D", "A", "D", 90.0, 0.065),
+            network.Pipe("C-D", "C", "D", 70.0, 0.065),
+        ])
+
+
+class TestNetwork(unittest.TestCase):
+    def test_looped_network_satisfies_continuity_and_loops(self):
+        result = network.solve(two_pipe_loop_network())
+        self.assertLess(result["continuity_residual"], 1e-12)
+        self.assertLess(result["loop_residual"], 1e-8)
+        self.assertEqual(result["loops"], 2)
+
+    def test_source_supply_equals_total_demand(self):
+        net = two_pipe_loop_network()
+        result = network.solve(net)
+        self.assertAlmostEqual(result["source_supply"], sum(net.nodes.values()), places=12)
+
+    def test_parallel_pipes_match_an_independent_split(self):
+        total = 0.010
+        net = network.Network(
+            nodes={"S": 0.0, "T": total}, source="S", source_head=0.0,
+            pipes=[network.Pipe("P1", "S", "T", 100.0, 0.080),
+                   network.Pipe("P2", "S", "T", 60.0, 0.050)])
+        result = network.solve(net)
+        q1 = result["flows"][0]
+        lo, hi = 0.0, total
+        for _ in range(200):
+            mid = 0.5 * (lo + hi)
+            h1 = fluids.head_loss(mid, 0.080, 100.0)["h_total"]
+            h2 = fluids.head_loss(total - mid, 0.050, 60.0)["h_total"]
+            if h1 < h2:
+                lo = mid
+            else:
+                hi = mid
+        self.assertAlmostEqual(q1, 0.5 * (lo + hi), places=8)
+
+    def test_series_pipes_add_their_losses(self):
+        net = network.Network(
+            nodes={"S": 0.0, "M": 0.0, "T": 0.004}, source="S", source_head=10.0,
+            pipes=[network.Pipe("P1", "S", "M", 50.0, 0.060),
+                   network.Pipe("P2", "M", "T", 70.0, 0.050)])
+        result = network.solve(net)
+        h1 = fluids.head_loss(0.004, 0.060, 50.0)["h_total"]
+        h2 = fluids.head_loss(0.004, 0.050, 70.0)["h_total"]
+        self.assertAlmostEqual(result["heads"]["T"], 10.0 - h1 - h2, places=9)
+
+    def test_a_pump_edge_adds_head(self):
+        p = pump.Pump("boost", 30.0, 40000.0, 0.008, 0.70)
+        net = network.Network(
+            nodes={"S": 0.0, "T": 0.005}, source="S", source_head=0.0,
+            pipes=[network.Pipe("S-T", "S", "T", 200.0, 0.080, pump=p)])
+        result = network.solve(net)
+        q = result["flows"][0]
+        loss = fluids.head_loss(q, 0.080, 200.0)["h_total"]
+        self.assertAlmostEqual(result["heads"]["T"], p.head(q) - loss, places=8)
+
+
+class TestTransient(unittest.TestCase):
+    def setUp(self):
+        self.pump = pump.Pump("test", 45.0, 90000.0, 0.010, 0.72)
+
+    def test_fill_time_is_resolved_by_the_step(self):
+        coarse = transient.fill(self.pump, 2.0, 1.0, 4.0, 60.0, 0.050, dt=10.0)
+        fine = transient.fill(self.pump, 2.0, 1.0, 4.0, 60.0, 0.050, dt=1.25)
+        self.assertTrue(coarse["reached"] and fine["reached"])
+        self.assertLess(abs(coarse["t_fill"] - fine["t_fill"]), 2.0)
+
+    def test_fill_conserves_volume(self):
+        result = transient.fill(self.pump, 2.0, 1.0, 4.0, 60.0, 0.050, dt=5.0)
+        area = transient.tank_area(2.0)
+        integral = 0.0
+        for (t0, h0, q0), (t1, h1, q1) in zip(result["trace"], result["trace"][1:]):
+            integral += 0.5 * (q0 + q1) * (t1 - t0)
+        self.assertAlmostEqual(integral / (area * (4.0 - 1.0)), 1.0, places=3)
+
+    def test_drain_matches_hagen_poiseuille(self):
+        result = transient.drain_laminar(0.10, 0.8, 0.008, 124.5, dt=5.0, t_end=3000.0)
+        t_end, h_end = result["trace"][-1][0], result["trace"][-1][1]
+        analytic = 0.8 * math.exp(-t_end / result["tau"])
+        self.assertLess(abs(h_end - analytic) / analytic, 1e-3)
+        # the case has to stay laminar for Hagen-Poiseuille to be the right law
+        re = fluids.reynolds(result["trace"][0][2], 0.008, WATER_20C)
+        self.assertLess(re, 1500.0)
+
+
+if __name__ == "__main__":
+    unittest.main()
