@@ -143,6 +143,39 @@ def make_system() -> pump.PipeSystem:
                            roughness=EPS, k_minor=8.0)
 
 
+#: fitting losses to sweep on the pump case, in velocity heads
+K_SWEEP = (0.0, 2.0, 4.0, 8.0, 12.0, 20.0)
+
+
+def k_sweep(ks=K_SWEEP, h_static=12.0):
+    """How much a wrong fitting loss costs the flow, since the Limits say there is no fittings database.
+
+    Every minor loss in this package is whatever K the caller supplies, and nobody knows the K of a
+    particular installation to better than a factor of two. This sweeps the total on the pump case and
+    reports the flow, so the omission can be read as a number rather than as a caveat.
+    """
+    p = make_pump()
+    rows = []
+    for k in ks:
+        s = pump.PipeSystem(h_static=h_static, length=180.0, d=DN[80], roughness=EPS, k_minor=k)
+        op = pump.operating_point(p, s)
+        rows.append({"k_minor": k, "q_lps": op["q"] * 1e3, "head_m": op["head"],
+                     "velocity": op["velocity"]})
+    base = next(r for r in rows if abs(r["k_minor"] - 8.0) < 1e-9)
+    for r in rows:
+        r["flow_vs_k8"] = r["q_lps"] / base["q_lps"]
+    return {"rows": rows, "h_static": h_static}
+
+
+def md_k_sweep(rep: dict) -> str:
+    lines = ["| total fitting K | flow (L/s) | head (m) | flow against K = 8 |",
+             "| ---: | ---: | ---: | ---: |"]
+    for r in rep["rows"]:
+        lines.append("| %.0f | %.2f | %.1f | %.3f |" % (
+            r["k_minor"], r["q_lps"], r["head_m"], r["flow_vs_k8"]))
+    return "\n".join(lines)
+
+
 def pump_case() -> dict:
     p, s = make_pump(), make_system()
     op = pump.operating_point(p, s)
@@ -724,6 +757,7 @@ def main() -> None:
     np_ = npsh_case()
     sg = surge_case()
     pd = pdd_case()
+    ks = k_sweep()
     checks = verification(fr, pc, nc, tc)
     data = {"friction": fr, "sizing": sc, "pump": pc, "network": nc,
             "transient": {k: v for k, v in tc.items() if not k.endswith("trace")},
@@ -731,6 +765,7 @@ def main() -> None:
             "npsh": np_,
             "surge": sg,
             "pdd": pd,
+            "k_sweep": ks,
             "verification": checks}
     (RES / "bench.json").write_text(json.dumps(data, indent=2))
 
@@ -749,6 +784,7 @@ def main() -> None:
     replace_block(readme, "npsh", md_npsh(np_))
     replace_block(readme, "surge", md_surge(sg))
     replace_block(readme, "pdd", md_pdd(pd))
+    replace_block(readme, "k_sweep", md_k_sweep(ks))
     replace_block(readme, "verification", md_verification(checks))
     write_docs(data)
 

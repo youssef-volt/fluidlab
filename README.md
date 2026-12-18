@@ -13,7 +13,7 @@ Requires Python 3.10 or later.
 ```sh
 python -m pip install -r requirements.txt
 python bench.py                                  # figures, tables, docs/index.html
-python -m unittest discover -s tests -v          # 35 checks
+python -m unittest discover -s tests -v          # 38 checks
 ```
 
 `bench.py` writes `results/bench.json`, the four figures in `figures/`, and the page in `docs/`.
@@ -134,6 +134,34 @@ pump, is the constraint, and a line sized for a sensible velocity clears this by
 What this does not do is model cavitation itself. The margin going negative says cavitation starts;
 it says nothing about the head drop, the noise, the erosion or the damage curve, and the pump's NPSH
 requirement is an assumed parabola through one point rather than a measured curve.
+
+## What a missing fittings database is worth
+
+The Limits say every minor loss is whatever K the caller supplies, and there is no fittings database.
+Nobody knows the K of a particular installation to better than a factor of two, so the honest question
+is what that uncertainty costs the answer. Sweeping the total on the pump case, 180 m of DN80 with 12 m
+of static lift:
+
+<!-- k_sweep:start -->
+| total fitting K | flow (L/s) | head (m) | flow against K = 8 |
+| ---: | ---: | ---: | ---: |
+| 0 | 13.68 | 28.2 | 1.046 |
+| 2 | 13.53 | 28.5 | 1.034 |
+| 4 | 13.37 | 28.9 | 1.022 |
+| 8 | 13.08 | 29.6 | 1.000 |
+| 12 | 12.81 | 30.2 | 0.979 |
+| 20 | 12.32 | 31.3 | 0.942 |
+<!-- k_sweep:end -->
+
+Every fitting in the system together is worth about 10% of the flow: K = 0 gives 13.68 L/s and K = 20
+gives 12.32, and both ends of that range are beyond what any real installation would total. The same
+sweep at 2 m of static lift gives the same 0.900 ratio - the absolute flow changes, the sensitivity does
+not - because the fittings scale with the same velocity head as the pipe friction they sit beside.
+
+So the missing database is a small error on this line, and that is worth knowing before anyone spends a
+day counting elbows: the pipe's own friction is doing the work, and a K guessed to within a factor of
+two moves the answer by a few percent. On a short line with many fittings that would not be true, and
+that is what the sweep is for.
 
 ## Demand that reads the pressure, instead of assuming it
 
@@ -304,7 +332,9 @@ each level and the level is integrated, so there is no water hammer, no inertia 
 surge in the simulation. The surge section above prices the peak a fast closure puts on the pipe -
 Joukowsky's `a dv / g` with Korteweg's wave speed, 1300 m/s in steel and 323 in PVC on this line, 7.9
 bar for a 50 ms stop at the pump case's own flow - but that is a bound on the first peak, not a
-transient: nothing here models the wave, its reflection, or column separation. Minor losses are whatever `K` you supply; there is no fittings database. The pump curve is a
+transient: nothing here models the wave, its reflection, or column separation. Minor losses are whatever `K` you supply; there is no fittings
+database, and the section above prices that: on the pump case every fitting together is worth about 10%
+of the flow, so a K guessed to within a factor of two moves the answer by a few percent. The pump curve is a
 parabola through three points, not a manufacturer's table. The suction side has an NPSH check now
 (`fluidlab/npsh.py`, the section above): available NPSH from atmospheric and vapour pressure less the
 lift and the suction losses, required NPSH as a `k q^2` parabola through one rated point, and the flow

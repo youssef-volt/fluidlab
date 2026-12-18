@@ -11,6 +11,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+import bench
 from fluidlab import fluids, network, npsh, pump, surge, transient
 from fluidlab.fluids import G, WATER_20C
 
@@ -339,6 +340,26 @@ class PressureDependentDemandTest(unittest.TestCase):
         import bench
         text = (pathlib.Path(__file__).resolve().parent.parent / "README.md").read_text()
         self.assertIn(bench.md_pdd(bench.pdd_case()), text)
+
+
+class FittingLossTest(unittest.TestCase):
+    """What an unknown K costs, since there is no fittings database."""
+
+    def test_the_whole_range_of_k_is_worth_about_a_tenth_of_the_flow(self):
+        rows = bench.k_sweep()["rows"]
+        self.assertAlmostEqual(rows[-1]["q_lps"] / rows[0]["q_lps"], 0.90, delta=0.03)
+        self.assertTrue(all(a["q_lps"] > b["q_lps"] for a, b in zip(rows, rows[1:])))
+
+    def test_the_static_head_does_not_change_that_sensitivity(self):
+        deep = bench.k_sweep(h_static=12.0)["rows"]
+        shallow = bench.k_sweep(h_static=2.0)["rows"]
+        ratio_deep = deep[-1]["q_lps"] / deep[0]["q_lps"]
+        ratio_shallow = shallow[-1]["q_lps"] / shallow[0]["q_lps"]
+        self.assertAlmostEqual(ratio_deep, ratio_shallow, delta=0.02)
+
+    def test_the_readme_quotes_the_k_sweep_table(self):
+        text = (pathlib.Path(__file__).resolve().parent.parent / "README.md").read_text()
+        self.assertIn(bench.md_k_sweep(bench.k_sweep()), text)
 
 
 if __name__ == "__main__":
