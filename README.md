@@ -213,10 +213,46 @@ on top of whatever the pump was already making, for a stop from 0.61 m/s. Closin
 2 s instead takes the rise to 11.2 m, a seventh of it, because the wave is relieved on every trip.
 
 So the surge is not a detail on this line: the pump case's own operating point would put 7.9 bar
-through a pipe sized for a few metres of head. Nothing in this repository models what happens after
-that - the wave, its reflection, the column separation if the head falls below vapour pressure - so the
-number here is the first peak of a bound, not a transient simulation. The Limits entry says exactly
-that.
+through a pipe sized for a few metres of head.
+
+## What the wave does that the bound cannot
+
+The paragraph above used to end by saying nothing here models what happens after the first peak. The
+wave is solved now, by method of characteristics on the same 180 m of DN100 steel: the pipe in 80
+reaches of 2.25 m, stepped at dx/a = 1.7 ms, the reservoir holding a constant head so it reflects the
+wave with its sign inverted, and the valve's flow following the closure schedule.
+
+<!-- hammer:start -->
+| Closure (s) | Peak rise (m) | Joukowsky bound (m) | The rule (m) | Rule error | Trough drop (m) | Below vapour |
+| ---: | ---: | ---: | ---: | ---: | ---: | :---: |
+| 0.02 | 81.3 | 80.6 | 80.6 | -0.9% | 79.2 | yes |
+| 0.05 | 81.3 | 80.6 | 80.6 | -0.8% | 79.2 | yes |
+| 0.20 | 81.2 | 80.6 | 80.6 | -0.7% | 79.2 | yes |
+| 0.50 | 45.0 | 80.6 | 44.7 | -0.7% | 8.4 | no |
+| 1.00 | 22.7 | 80.6 | 22.3 | -1.6% | 8.2 | no |
+| 2.00 | 11.5 | 80.6 | 11.2 | -3.2% | 7.8 | no |
+<!-- hammer:end -->
+
+Three numbers come out of it. The **first peak agrees with the bound**: a 0.02 s closure puts
+81.3 m on the valve against Joukowsky's 80.6 m, +0.9%, and the excess is the steady friction head
+across the line (0.72 m) that the closed form leaves out. It **rings at 4L/a**: the measured period is
+0.554 s against 0.554 s from the closed form, because a reservoir-valve line returns to the same state
+after two round trips. And it is **grid-independent**: 20 reaches and 200 give the same peak to
+0.02 m, so the number is the model's and not the mesh's.
+
+The scaling rule this package shipped for slow closures - the full rise times 2L/a over the closure
+time - survives contact with the solution. It is within 1% for every closure faster than 0.5 s and
+underestimates by 1.6% at 1 s and by 3.2% at 2 s, which is the worst case in the table; that is why
+it is still what the surge section prints.
+
+What the bound cannot give is the trough. The reflected wave arrives at the valve with the sign
+inverted, and on a 0.02 s closure it takes the valve head from 29.3 m to **-49.9 m**: far below vapour
+pressure, which is where a real column separates and the Joukowsky arithmetic stops being the answer.
+The model has no column separation and does not pretend to - it reports the trough, and the flag in
+the last column says the number is a warning and not a pressure. Close the same valve over 0.5 s and
+the trough drops 8.4 m instead, staying in the pipe, so the closure time that keeps the peak inside
+the pipe's rating is not necessarily the one that keeps the line intact.
+
 
 ## The network
 
@@ -287,6 +323,9 @@ below if you want it again.
 | tank fill time, RK4 at dt = 10 s against dt = 1.25 s | 4.474e-04 | s | same model, two step sizes |
 | tank fill time, Euler at dt = 10 s against RK4 at dt = 1.25 s | 0.1796 | s | what the integrator is worth on the same model |
 | tank fill, volume delivered against level rise | 9.422e-07 | % | trapezoid of flow against tank area times level change |
+| water-hammer period against 4L/a | 0 | s | valve head peak to peak, 0.02 s closure on 180 m of DN100 steel |
+| first peak against Joukowsky a dv/g | 0.861 | % | method of characteristics, 80 reaches, against the closed form |
+| first peak, 20 reaches against 200 | 0.0172 | m | the same closure on two grids; dx = L/n and dt = dx/a |
 | laminar drain against h = h0 exp(-t/tau) | 1.604e-09 | % | tau from Hagen-Poiseuille, 3000 s of drain at dt = 5 s |
 <!-- verification:end -->
 
@@ -327,12 +366,17 @@ is turbulent at 2300 several times over, so the choice does not reach them.
 
 ## Limits
 
-Steady, incompressible, single-phase water. Transients are quasi-steady: the pipe's flow is solved at
-each level and the level is integrated, so there is no water hammer, no inertia in the column, and no
-surge in the simulation. The surge section above prices the peak a fast closure puts on the pipe -
-Joukowsky's `a dv / g` with Korteweg's wave speed, 1300 m/s in steel and 323 in PVC on this line, 7.9
-bar for a 50 ms stop at the pump case's own flow - but that is a bound on the first peak, not a
-transient: nothing here models the wave, its reflection, or column separation. Minor losses are whatever `K` you supply; there is no fittings
+Steady, incompressible, single-phase water. The filling and draining model is quasi-steady: the
+pipe's flow is solved at each level and the level is integrated, so that model has no water hammer and
+no inertia in the column. The wave is solved separately, by characteristics, in `fluidlab/hammer.py`:
+a reservoir-pipe-valve line with the closure on the valve, which reproduces the Joukowsky peak
+(81.3 m against the 80.6 m bound), rings at 4L/a to the closed form, and gives the trough the bound
+cannot. What that solution does not have is unsteady friction (the Darcy-Weisbach factor is frozen at
+its steady value, so the decay it shows is the decay a steady friction model gives) and column
+separation: a trough below vapour pressure is reported and flagged, not modelled, so the -49.9 m in
+the table above is a warning that the Joukowsky arithmetic has stopped applying, not a pressure a real
+pipe would hold. The pump curve's parabola and the missing fittings database are unchanged by any of
+this. Minor losses are whatever `K` you supply; there is no fittings
 database, and the section above prices that: on the pump case every fitting together is worth about 10%
 of the flow, so a K guessed to within a factor of two moves the answer by a few percent. The pump curve is a
 parabola through three points, not a manufacturer's table. The suction side has an NPSH check now
@@ -352,7 +396,7 @@ depends on how disturbed the flow is and neither model contains that.
 
 ```text
 fluidlab/        the four modules
-tests/           35 unittest checks
+tests/           44 unittest checks
 bench.py         every number, figure and table in this README
 figures/         regenerated by bench.py
 results/         bench.json, regenerated by bench.py

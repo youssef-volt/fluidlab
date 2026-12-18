@@ -12,7 +12,7 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import bench
-from fluidlab import fluids, network, npsh, pump, surge, transient
+from fluidlab import fluids, hammer, network, npsh, pump, surge, transient
 from fluidlab.fluids import G, WATER_20C
 
 
@@ -360,6 +360,58 @@ class FittingLossTest(unittest.TestCase):
     def test_the_readme_quotes_the_k_sweep_table(self):
         text = (pathlib.Path(__file__).resolve().parent.parent / "README.md").read_text()
         self.assertIn(bench.md_k_sweep(bench.k_sweep()), text)
+
+
+class WaterHammerTest(unittest.TestCase):
+    """The wave itself: the bound, the reflection, and the rule that was shipped without it."""
+
+    D = 0.1023
+    L = 180.0
+
+    def setUp(self):
+        self.a = surge.wave_speed(self.D, 0.004, surge.MATERIALS["steel"])
+        self.rep = hammer.run(self.L, self.D, 5e-3, 30.0, self.a, close_s=0.02, n_reaches=80)
+
+    def test_the_line_rings_at_four_l_over_a(self):
+        self.assertAlmostEqual(self.rep["period_s"], 4.0 * self.L / self.a, delta=0.005)
+
+    def test_the_first_peak_is_the_joukowsky_bound_plus_the_friction_head(self):
+        bound = surge.joukowsky_head_m(self.a, self.rep["velocity_m_s"])
+        self.assertAlmostEqual(self.rep["peak_rise_m"] / bound, 1.0, delta=0.02)
+        # the excess over the closed form is the steady friction head the bound leaves out
+        self.assertAlmostEqual(self.rep["peak_rise_m"] - bound,
+                               self.rep["steady_head_loss_m"], delta=0.25)
+
+    def test_the_peak_is_the_models_and_not_the_meshs(self):
+        coarse = hammer.run(self.L, self.D, 5e-3, 30.0, self.a, close_s=0.02, n_reaches=20)
+        fine = hammer.run(self.L, self.D, 5e-3, 30.0, self.a, close_s=0.02, n_reaches=200)
+        self.assertLess(abs(coarse["peak_rise_m"] - fine["peak_rise_m"]), 0.05)
+
+    def test_the_reflection_is_the_number_the_bound_cannot_give(self):
+        # a fast closure takes the valve head below vapour, which is where the bound stops applying
+        self.assertLess(self.rep["trough_head_m"], 0.0)
+        self.assertTrue(self.rep["cavitation_risk"])
+        # and a slow one does not: the closure time that protects the peak is not the only one that
+        # matters, which is the whole point of solving the wave
+        slow = hammer.run(self.L, self.D, 5e-3, 30.0, self.a, close_s=0.5, n_reaches=80)
+        self.assertGreater(slow["trough_head_m"], 0.0)
+        self.assertFalse(slow["cavitation_risk"])
+
+    def test_the_closure_rule_the_surge_section_uses_is_within_five_percent(self):
+        rows = hammer.closure_sweep(self.L, self.D, 5e-3, 30.0, self.a)
+        self.assertEqual(len(rows), 6)
+        for row in rows:
+            self.assertLess(abs(row["rule_error_pct"]), 5.0, row)
+        # the rule gets worse as the closure gets slower, which is why the worst row is the last
+        self.assertLess(rows[-1]["rule_error_pct"], rows[0]["rule_error_pct"])
+
+    def test_the_readme_quotes_the_hammer_table(self):
+        hc = bench.hammer_case()
+        text = (pathlib.Path(__file__).resolve().parent.parent / "README.md").read_text()
+        self.assertIn(bench.md_hammer(hc), text)
+        # every cell, not the header: a hand-edited peak or trough fails here
+        for row in hc["rows"]:
+            self.assertIn(f"| {row['close_s']:.2f} | {row['peak_rise_m']:.1f} |", text)
 
 
 if __name__ == "__main__":

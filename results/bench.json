@@ -491,6 +491,103 @@
     "pvc_wave_speed": 323.05555022733535,
     "pvc_head_rise_m": 20.039431035176513
   },
+  "hammer": {
+    "d": 0.1023,
+    "label": "DN100",
+    "length_m": 180.0,
+    "wall_m": 0.004,
+    "q_lps": 5.0,
+    "head_res_m": 30.0,
+    "wave_speed_m_s": 1299.7716617716876,
+    "dx_m": 2.25,
+    "dt_s": 0.001731073284774557,
+    "critical_time_s": 0.2769717255639291,
+    "rows": [
+      {
+        "close_s": 0.02,
+        "peak_rise_m": 81.32021040446162,
+        "joukowsky_rise_m": 80.62602409777935,
+        "rule_rise_m": 80.62602409777935,
+        "rule_error_pct": -0.8536454876710239,
+        "trough_drop_m": 79.20017846231042,
+        "period_s": 0.5539434511278583,
+        "cavitation_risk": true,
+        "fast": true
+      },
+      {
+        "close_s": 0.05,
+        "peak_rise_m": 81.294356309976,
+        "joukowsky_rise_m": 80.62602409777935,
+        "rule_rise_m": 80.62602409777935,
+        "rule_error_pct": -0.8221139111407558,
+        "trough_drop_m": 79.19939504882254,
+        "period_s": 0.5539434511278583,
+        "cavitation_risk": true,
+        "fast": true
+      },
+      {
+        "close_s": 0.2,
+        "peak_rise_m": 81.16463251582624,
+        "joukowsky_rise_m": 80.62602409777935,
+        "rule_rise_m": 80.62602409777935,
+        "rule_error_pct": -0.6635998973344313,
+        "trough_drop_m": 79.19500682297813,
+        "period_s": 0.5539434511278583,
+        "cavitation_risk": true,
+        "fast": true
+      },
+      {
+        "close_s": 0.5,
+        "peak_rise_m": 44.981441630914055,
+        "joukowsky_rise_m": 80.62602409777935,
+        "rule_rise_m": 44.66225803944176,
+        "rule_error_pct": -0.7095895104725433,
+        "trough_drop_m": 8.355790206424825,
+        "period_s": 0.66473214135343,
+        "cavitation_risk": false,
+        "fast": false
+      },
+      {
+        "close_s": 1.0,
+        "peak_rise_m": 22.69101047335098,
+        "joukowsky_rise_m": 80.62602409777935,
+        "rule_rise_m": 22.33112901972088,
+        "rule_error_pct": -1.5860089353568205,
+        "trough_drop_m": 8.171645216023634,
+        "period_s": 0.6379005054394243,
+        "cavitation_risk": false,
+        "fast": false
+      },
+      {
+        "close_s": 2.0,
+        "peak_rise_m": 11.53574570101275,
+        "joukowsky_rise_m": 80.62602409777935,
+        "rule_rise_m": 11.16556450986044,
+        "rule_error_pct": -3.208992298779709,
+        "trough_drop_m": 7.823470816759972,
+        "period_s": 0.5640413786223765,
+        "cavitation_risk": false,
+        "fast": false
+      }
+    ],
+    "peak_rise_m": 81.32021040446162,
+    "joukowsky_rise_m": 80.62602409777935,
+    "peak_error_pct": 0.8609953355015912,
+    "peak_time_s": 0.2787027988487037,
+    "period_s": 0.5539434511278583,
+    "period_theory_s": 0.5539434511278583,
+    "trough_head_m": -49.91645761031663,
+    "trough_drop_m": 79.20017846231042,
+    "p_vapour_m": 0.24,
+    "cavitation_risk": true,
+    "grid_error_m": 0.017197421367939114,
+    "steady_head_loss_m": 0.7162791480062172,
+    "fast_close_s": 0.02,
+    "slow_close_s": 1.0,
+    "reaches": 80,
+    "slow_peak_rise_m": 22.69101047335098,
+    "slow_trough_drop_m": 8.171645216023634
+  },
   "pdd": {
     "rows": [
       {
@@ -626,6 +723,24 @@
       "measured": 9.421730840314009e-07,
       "unit": "%",
       "how": "trapezoid of flow against tank area times level change"
+    },
+    {
+      "check": "water-hammer period against 4L/a",
+      "measured": 0.0,
+      "unit": "s",
+      "how": "valve head peak to peak, 0.02 s closure on 180 m of DN100 steel"
+    },
+    {
+      "check": "first peak against Joukowsky a dv/g",
+      "measured": 0.8609953355015912,
+      "unit": "%",
+      "how": "method of characteristics, 80 reaches, against the closed form"
+    },
+    {
+      "check": "first peak, 20 reaches against 200",
+      "measured": 0.017197421367939114,
+      "unit": "m",
+      "how": "the same closure on two grids; dx = L/n and dt = dx/a"
     },
     {
       "check": "laminar drain against h = h0 exp(-t/tau)",

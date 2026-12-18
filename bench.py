@@ -19,7 +19,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
-from fluidlab import fluids, npsh, network, pump, surge, transient
+from fluidlab import fluids, hammer, npsh, network, pump, surge, transient
 from fluidlab.fluids import G, WATER_20C
 
 ROOT = pathlib.Path(__file__).resolve().parent
@@ -297,7 +297,7 @@ def transient_case() -> dict:
 # the checks
 # --------------------------------------------------------------------------
 
-def verification(fr: dict, pc: dict, nc: dict, tc: dict) -> list:
+def verification(fr: dict, pc: dict, nc: dict, tc: dict, hc: dict) -> list:
     laminar_worst = 0.0
     for q in (1e-5, 2e-5, 3e-5):
         re = fluids.reynolds(q, 0.02, WATER_20C)
@@ -335,6 +335,15 @@ def verification(fr: dict, pc: dict, nc: dict, tc: dict) -> list:
         {"check": "tank fill, volume delivered against level rise",
          "measured": abs(tc["fill_volume_error"]) * 100.0, "unit": "%",
          "how": "trapezoid of flow against tank area times level change"},
+        {"check": "water-hammer period against 4L/a",
+         "measured": abs(hc["period_s"] - hc["period_theory_s"]), "unit": "s",
+         "how": "valve head peak to peak, 0.02 s closure on 180 m of DN100 steel"},
+        {"check": "first peak against Joukowsky a dv/g",
+         "measured": abs(hc["peak_error_pct"]), "unit": "%",
+         "how": "method of characteristics, 80 reaches, against the closed form"},
+        {"check": "first peak, 20 reaches against 200",
+         "measured": hc["grid_error_m"], "unit": "m",
+         "how": "the same closure on two grids; dx = L/n and dt = dx/a"},
         {"check": "laminar drain against h = h0 exp(-t/tau)",
          "measured": abs(tc["drain_end"]["rel_error"]) * 100.0, "unit": "%",
          "how": "tau from Hagen-Poiseuille, 3000 s of drain at dt = 5 s"},
@@ -545,6 +554,77 @@ def md_surge(sc: dict) -> str:
     return "\n".join(lines)
 
 
+def hammer_case() -> dict:
+    """The pressure wave a closure puts on the pump case's own line, by characteristics."""
+    d = DN[100]
+    length_m, wall_m, q_lps, head_res_m = 180.0, 0.004, 5.0, 30.0
+    a = surge.wave_speed(d, wall_m, surge.MATERIALS["steel"])
+    q0 = q_lps * LPS
+    rows = hammer.closure_sweep(length_m, d, q0, head_res_m, a)
+    fast = hammer.run(length_m, d, q0, head_res_m, a, close_s=0.02, n_reaches=80)
+    coarse = hammer.run(length_m, d, q0, head_res_m, a, close_s=0.02, n_reaches=20)
+    slow = hammer.run(length_m, d, q0, head_res_m, a, close_s=1.0, n_reaches=80)
+    return {"d": d, "label": dn_label(d), "length_m": length_m, "wall_m": wall_m,
+            "q_lps": q_lps, "head_res_m": head_res_m,
+            "wave_speed_m_s": a, "dx_m": fast["dx_m"], "dt_s": fast["dt_s"],
+            "critical_time_s": fast["critical_time_s"],
+            "rows": rows,
+            "peak_rise_m": fast["peak_rise_m"], "joukowsky_rise_m": fast["joukowsky_rise_m"],
+            "peak_error_pct": 100.0 * (fast["peak_rise_m"] - fast["joukowsky_rise_m"])
+            / fast["joukowsky_rise_m"],
+            "peak_time_s": fast["peak_time_s"],
+            "period_s": fast["period_s"], "period_theory_s": 4.0 * length_m / a,
+            "trough_head_m": fast["trough_head_m"], "trough_drop_m": fast["trough_drop_m"],
+            "p_vapour_m": 0.24, "cavitation_risk": fast["cavitation_risk"],
+            "grid_error_m": abs(fast["peak_rise_m"] - coarse["peak_rise_m"]),
+            "steady_head_loss_m": fast["steady_head_loss_m"],
+            "fast_close_s": 0.02, "slow_close_s": 1.0, "reaches": 80,
+            "fast_trace": fast["trace"], "slow_trace": slow["trace"],
+            "slow_peak_rise_m": slow["peak_rise_m"],
+            "slow_trough_drop_m": slow["trough_drop_m"]}
+
+
+def md_hammer(hc: dict) -> str:
+    lines = ["| Closure (s) | Peak rise (m) | Joukowsky bound (m) | The rule (m) | Rule error |"
+             " Trough drop (m) | Below vapour |",
+             "| ---: | ---: | ---: | ---: | ---: | ---: | :---: |"]
+    for r in hc["rows"]:
+        lines.append(f"| {r['close_s']:.2f} | {r['peak_rise_m']:.1f} | {r['joukowsky_rise_m']:.1f}"
+                     f" | {r['rule_rise_m']:.1f} | {r['rule_error_pct']:+.1f}%"
+                     f" | {r['trough_drop_m']:.1f} | {'yes' if r['cavitation_risk'] else 'no'} |")
+    return "\n".join(lines)
+
+
+def fig_hammer(hc: dict) -> None:
+    fig, axes = plt.subplots(1, 2, figsize=(9.6, 4.0))
+    fast = np.array(hc["fast_trace"])
+    slow = np.array(hc["slow_trace"])
+    axes[0].plot(fast[:, 0], fast[:, 1], color="#1a5fb4", lw=1.4)
+    axes[0].axhline(hc["head_res_m"], color="0.5", ls=":", lw=1)
+    axes[0].axhline(hc["p_vapour_m"], color="#b3261e", ls="--", lw=1.2)
+    axes[0].set_xlabel("time, s")
+    axes[0].set_ylabel("head at the valve, m")
+    axes[0].set_title(f"{hc['fast_close_s']:.2f} s closure, {hc['label']}, {hc['length_m']:.0f} m")
+    axes[0].grid(alpha=0.3)
+    axes[0].annotate(f"peak {hc['peak_rise_m']:.1f} m\nagainst a {hc['joukowsky_rise_m']:.1f} m bound",
+                     (fast[:, 0].max() * 0.08, hc["head_res_m"] + 0.55 * hc["peak_rise_m"]),
+                     fontsize=8)
+
+    axes[1].plot(slow[:, 0], slow[:, 1], color="#1a5fb4", lw=1.4)
+    axes[1].axhline(hc["head_res_m"], color="0.5", ls=":", lw=1)
+    axes[1].axhline(hc["p_vapour_m"], color="#b3261e", ls="--", lw=1.2)
+    axes[1].set_xlabel("time, s")
+    axes[1].set_ylabel("head at the valve, m")
+    axes[1].set_title(f"{hc['slow_close_s']:.2f} s closure: the same line, closed slowly")
+    axes[1].grid(alpha=0.3)
+    axes[1].annotate(f"peak {hc['slow_peak_rise_m']:.1f} m, trough {hc['slow_trough_drop_m']:.1f} m",
+                     (slow[:, 0].max() * 0.08, hc["head_res_m"] + 0.5 * hc["slow_peak_rise_m"]),
+                     fontsize=8)
+    fig.tight_layout()
+    fig.savefig(FIG / "hammer.png", dpi=140)
+    plt.close(fig)
+
+
 def pdd_case() -> dict:
     """The same network with one demand that reads the pressure instead of assuming it."""
     import math
@@ -661,11 +741,12 @@ def data_uri(path: pathlib.Path) -> str:
 def write_docs(data: dict) -> None:
     DOCS.mkdir(exist_ok=True)
     (DOCS / "figures").mkdir(exist_ok=True)
-    for name in ("friction.png", "pump.png", "network.png", "tank.png"):
+    for name in ("friction.png", "pump.png", "network.png", "tank.png", "hammer.png"):
         shutil.copyfile(FIG / name, DOCS / "figures" / name)
     images = {name: data_uri(FIG / name) for name in
-              ("friction.png", "pump.png", "network.png", "tank.png")}
+              ("friction.png", "pump.png", "network.png", "tank.png", "hammer.png")}
     op = data["pump"]["op"]
+    hm = data["hammer"]
     html = f"""<!doctype html>
 <html lang="en">
 <head>
@@ -714,6 +795,20 @@ a two-point parabola would miss the operating point.</figcaption></figure>
 <figure><img src="{images['friction.png']}" alt="Friction factor against Reynolds number">
 <figcaption>Laminar 64/Re, Colebrook for three relative roughnesses, and the five flows the pipe table uses.</figcaption></figure>
 
+<h2>The pressure wave</h2>
+<p>The surge section prices a fast closure with Joukowsky's <code>a dv/g</code>. That is a bound on the
+first peak and nothing more, so the wave is solved here by characteristics: 180 m of DN100 steel in
+{hm['reaches']} reaches of {hm['dx_m'] * 1000:.0f} mm, stepped at {hm['dt_s'] * 1000:.2f} ms. A 0.02 s closure peaks
+<strong>{hm['peak_rise_m']:.1f} m above the steady valve head, against an {hm['joukowsky_rise_m']:.1f} m bound</strong>
+({hm['peak_error_pct']:+.1f}%), and rings at <strong>{hm['period_s']:.3f} s against 4L/a = {hm['period_theory_s']:.3f} s</strong>.
+The trough is the number the bound cannot give: the reflected wave takes the valve head to
+{hm['trough_head_m']:.0f} m, below vapour, which is where a real column would separate and this model
+simply reports it.</p>
+<figure><img src="{images['hammer.png']}" alt="Head at the valve against time, fast and slow closure">
+<figcaption>Left: a 0.02 s closure. The peak arrives at 2L/a and holds; the reflection inverts at the
+reservoir and the trough goes below the vapour line. Right: the same line closed in 1 s, where the
+peak is a third of the bound and the trough stays in the pipe.</figcaption></figure>
+
 <h2>The network</h2>
 <p>Six pipes, two loops, 10 L/s drawn across four nodes. Hardy Cross closes each loop's head imbalance
 to {data['network']['loop_residual']:.1e} m in {data['network']['iterations']} passes, and continuity holds to
@@ -732,9 +827,11 @@ Right: a laminar drain against the closed form its time constant comes from.</fi
 {''.join(f'<tr><td>{r["check"]}</td><td class="num">{r["measured"]:.3g}</td><td>{r["unit"]}</td></tr>' for r in data['verification'])}
 </table>
 
-<p class="note">Limits: steady, incompressible, single-phase water; quasi-steady transients (no water
-hammer); no minor-loss database beyond the K you supply; the pump curve is a parabola, not a
-manufacturer's table; no NPSH or cavitation model.</p>
+<p class="note">Limits: steady, incompressible, single-phase water. Transients are quasi-steady in the
+filling and draining model, and the water hammer is a separate characteristic solution with steady
+friction and no column separation - it reports a trough below vapour pressure rather than modelling
+what happens there. No minor-loss database beyond the K you supply; the pump curve is a parabola, not
+a manufacturer's table; no cavitation model beyond the NPSH margin.</p>
 
 <footer>Reproduce everything: <code>python bench.py</code> then <code>python -m unittest discover -s tests -v</code>.
 Source: <a href="https://github.com/youssef-volt/fluidlab">github.com/youssef-volt/fluidlab</a>.</footer>
@@ -758,12 +855,14 @@ def main() -> None:
     sg = surge_case()
     pd = pdd_case()
     ks = k_sweep()
-    checks = verification(fr, pc, nc, tc)
+    hc = hammer_case()
+    checks = verification(fr, pc, nc, tc, hc)
     data = {"friction": fr, "sizing": sc, "pump": pc, "network": nc,
             "transient": {k: v for k, v in tc.items() if not k.endswith("trace")},
             "transition": tr,
             "npsh": np_,
             "surge": sg,
+            "hammer": {k: v for k, v in hc.items() if not k.endswith("trace")},
             "pdd": pd,
             "k_sweep": ks,
             "verification": checks}
@@ -773,6 +872,7 @@ def main() -> None:
     fig_pump(pc)
     fig_network(nc)
     fig_tank(tc)
+    fig_hammer(hc)
 
     readme = ROOT / "README.md"
     replace_block(readme, "friction", md_friction(fr))
@@ -783,6 +883,7 @@ def main() -> None:
     replace_block(readme, "transition", md_transition(tr))
     replace_block(readme, "npsh", md_npsh(np_))
     replace_block(readme, "surge", md_surge(sg))
+    replace_block(readme, "hammer", md_hammer(hc))
     replace_block(readme, "pdd", md_pdd(pd))
     replace_block(readme, "k_sweep", md_k_sweep(ks))
     replace_block(readme, "verification", md_verification(checks))
@@ -796,6 +897,8 @@ def main() -> None:
     print(f"drain: tau {tc['drain_tau']:.1f} s, end error {tc['drain_end']['rel_error'] * 100:.2f}%")
     print(f"transition: f jumps {tr['jump_pct']:.1f}% across Re = 2300"
           f" ({tr['f_below']:.5f} to {tr['f_above']:.5f}) on {tr['label']}")
+    print(f"hammer: peak {hc['peak_rise_m']:.1f} m against a {hc['joukowsky_rise_m']:.1f} m bound,"
+          f" period {hc['period_s']:.3f} s against 4L/a = {hc['period_theory_s']:.3f} s")
     print(f"npsh: {np_['cavitation_lps_lift2']:.2f} L/s with a 2 m lift,"
           f" {np_['cavitation_lps_flooded']:.2f} L/s flooded")
     for r in checks:
