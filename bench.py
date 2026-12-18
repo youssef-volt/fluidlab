@@ -512,6 +512,47 @@ def md_surge(sc: dict) -> str:
     return "\n".join(lines)
 
 
+def pdd_case() -> dict:
+    """The same network with one demand that reads the pressure instead of assuming it."""
+    import math
+    k = 3.0e-3 / math.sqrt(10.0)      # rated 3 L/s at 10 m, the way a sprinkler is rated
+
+    def net(head):
+        return network.Network(
+            nodes={"S": 0.0, "A": 3e-3, "B": 2e-3, "C": 2e-3, "D": 3e-3},
+            source="S", source_head=head,
+            pipes=[network.Pipe("S-A", "S", "A", 120.0, DN[100]),
+                   network.Pipe("A-B", "A", "B", 80.0, DN[80]),
+                   network.Pipe("B-C", "B", "C", 100.0, DN[80]),
+                   network.Pipe("C-A", "C", "A", 60.0, DN[65]),
+                   network.Pipe("A-D", "A", "D", 90.0, DN[65])])
+
+    rows = []
+    for head in (15.0, 8.0):
+        fixed = network.solve(net(head))
+        pdd = network.solve_pdd(net(head), {"D": k})
+        rows.append({"source_head_m": head, "k": k,
+                     "fixed_head_m": fixed["heads"]["D"],
+                     "fixed_supply_lps": fixed["source_supply"] * 1e3,
+                     "pdd_head_m": pdd["heads"]["D"],
+                     "pdd_emitter_lps": pdd["pdd_history"][-1]["total_emitter_m3_s"] * 1e3,
+                     "pdd_supply_lps": pdd["source_supply"] * 1e3,
+                     "iterations": len(pdd["pdd_history"]),
+                     "converged": pdd["pdd_converged"]})
+    return {"rows": rows, "rated_lps": 3.0, "rated_head_m": 10.0}
+
+
+def md_pdd(sc: dict) -> str:
+    lines = ["| source head | head at D, fixed | draw at D, fixed | head at D, PDD | draw at D, PDD |"
+             " supply, fixed | supply, PDD |",
+             "| ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
+    for r in sc["rows"]:
+        lines.append("| %.0f m | %.2f m | 3.000 L/s | %.2f m | %.3f L/s | %.2f L/s | %.2f L/s |" % (
+            r["source_head_m"], r["fixed_head_m"], r["pdd_head_m"], r["pdd_emitter_lps"],
+            r["fixed_supply_lps"], r["pdd_supply_lps"]))
+    return "\n".join(lines)
+
+
 def md_sizing(sc: dict) -> str:
     lines = ["| Target velocity (m/s) | Diameter that gives it (mm) | Next size up |",
              "| ---: | ---: | --- |"]
@@ -682,12 +723,14 @@ def main() -> None:
     tr = transition_case()
     np_ = npsh_case()
     sg = surge_case()
+    pd = pdd_case()
     checks = verification(fr, pc, nc, tc)
     data = {"friction": fr, "sizing": sc, "pump": pc, "network": nc,
             "transient": {k: v for k, v in tc.items() if not k.endswith("trace")},
             "transition": tr,
             "npsh": np_,
             "surge": sg,
+            "pdd": pd,
             "verification": checks}
     (RES / "bench.json").write_text(json.dumps(data, indent=2))
 
@@ -705,6 +748,7 @@ def main() -> None:
     replace_block(readme, "transition", md_transition(tr))
     replace_block(readme, "npsh", md_npsh(np_))
     replace_block(readme, "surge", md_surge(sg))
+    replace_block(readme, "pdd", md_pdd(pd))
     replace_block(readme, "verification", md_verification(checks))
     write_docs(data)
 

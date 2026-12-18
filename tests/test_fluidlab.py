@@ -303,5 +303,43 @@ class SurgeTest(unittest.TestCase):
         self.assertIn(bench.md_surge(case), text)
 
 
+class PressureDependentDemandTest(unittest.TestCase):
+    """An emitter draws what its pressure allows, and the network answers for it."""
+
+    @staticmethod
+    def net(head):
+        import math
+        return network.Network(
+            nodes={"S": 0.0, "A": 3e-3, "B": 2e-3, "C": 2e-3, "D": 3e-3}, source="S",
+            source_head=head,
+            pipes=[network.Pipe("S-A", "S", "A", 120.0, 0.1023),
+                   network.Pipe("A-B", "A", "B", 80.0, 0.0802),
+                   network.Pipe("B-C", "B", "C", 100.0, 0.0802),
+                   network.Pipe("C-A", "C", "A", 60.0, 0.0652),
+                   network.Pipe("A-D", "A", "D", 90.0, 0.0652)])
+
+    def test_the_emitter_draws_k_root_h_at_the_head_it_gets(self):
+        import math
+        k = 3e-3 / math.sqrt(10.0)
+        out = network.solve_pdd(self.net(15.0), {"D": k})
+        self.assertTrue(out["pdd_converged"])
+        drawn = out["pdd_history"][-1]["total_emitter_m3_s"]
+        self.assertAlmostEqual(drawn, k * math.sqrt(out["heads"]["D"]), places=9)
+
+    def test_a_low_source_head_draws_less_and_the_network_says_so(self):
+        import math
+        k = 3e-3 / math.sqrt(10.0)
+        good = network.solve_pdd(self.net(15.0), {"D": k})
+        poor = network.solve_pdd(self.net(8.0), {"D": k})
+        self.assertGreater(good["pdd_history"][-1]["total_emitter_m3_s"],
+                           poor["pdd_history"][-1]["total_emitter_m3_s"])
+        self.assertLess(poor["source_supply"], good["source_supply"])
+
+    def test_the_readme_pdd_table_is_what_bench_writes(self):
+        import bench
+        text = (pathlib.Path(__file__).resolve().parent.parent / "README.md").read_text()
+        self.assertIn(bench.md_pdd(bench.pdd_case()), text)
+
+
 if __name__ == "__main__":
     unittest.main()

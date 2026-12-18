@@ -491,6 +491,34 @@
     "pvc_wave_speed": 323.05555022733535,
     "pvc_head_rise_m": 20.039431035176513
   },
+  "pdd": {
+    "rows": [
+      {
+        "source_head_m": 15.0,
+        "k": 0.0009486832980505137,
+        "fixed_head_m": 12.228591229520466,
+        "fixed_supply_lps": 10.0,
+        "pdd_head_m": 11.949831936245022,
+        "pdd_emitter_lps": 3.279458556714304,
+        "pdd_supply_lps": 10.279458556714303,
+        "iterations": 8,
+        "converged": true
+      },
+      {
+        "source_head_m": 8.0,
+        "k": 0.0009486832980505137,
+        "fixed_head_m": 5.228591229520466,
+        "fixed_supply_lps": 10.0,
+        "pdd_head_m": 5.855431293892762,
+        "pdd_emitter_lps": 2.2956236388805156,
+        "pdd_supply_lps": 9.295623638880516,
+        "iterations": 9,
+        "converged": true
+      }
+    ],
+    "rated_lps": 3.0,
+    "rated_head_m": 10.0
+  },
   "verification": [
     {
       "check": "laminar friction factor against 64/Re",

@@ -79,6 +79,45 @@ def _tree_path(parent: dict, pipes: list, a: str, b: str) -> list:
     return path
 
 
+def solve_pdd(net: Network, emitters: dict, iterations: int = 80, tol: float = 1e-9,
+              max_iter: int = 500) -> dict:
+    """Solve the network with pressure-dependent demand at the nodes named in ``emitters``.
+
+    ``emitters`` maps a node to its emitter coefficient ``k`` in ``q = k sqrt(h)``, with ``h`` the
+    pressure head above the node's elevation - which here is the head the solver reports, since the
+    source is the datum. The fixed demands in ``net.nodes`` stay where they are, so a network can mix
+    the two.
+
+    The iteration is the physical one: solve for flows at the current demands, read the heads, let each
+    emitter draw what its own pressure allows, solve again. It converges because an emitter's demand
+    falls as the pressure it causes falls, which is negative feedback; the loop stops when no emitter's
+    demand moves by more than ``tol``.
+    """
+    import copy
+    work = copy.deepcopy(net)
+    fixed = dict(work.nodes)
+    history = []
+    for step in range(iterations):
+        result = solve(work, max_iter=max_iter)
+        heads = result["heads"]
+        moved = 0.0
+        for node, k in emitters.items():
+            pressure = max(heads.get(node, 0.0), 0.0)
+            drawn = k * math.sqrt(pressure)
+            moved = max(moved, abs(drawn - work.nodes.get(node, 0.0)))
+            work.nodes[node] = drawn
+        history.append({"iteration": step, "max_change_m3_s": moved,
+                        "total_emitter_m3_s": sum(work.nodes[n] for n in emitters)})
+        if moved < tol:
+            break
+    result = solve(work, max_iter=max_iter)
+    result["emitters"] = dict(emitters)
+    result["fixed_demands"] = fixed
+    result["pdd_history"] = history
+    result["pdd_converged"] = bool(history and history[-1]["max_change_m3_s"] < tol)
+    return result
+
+
 def solve(net: Network, tol: float = 1e-12, max_iter: int = 500) -> dict:
     names = set(net.nodes)
     if net.source not in names:
