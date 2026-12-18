@@ -31,6 +31,10 @@ class Fluid:
 
 WATER_20C = Fluid("water at 20 C", 998.2, 1.002e-3)
 LAMINAR_LIMIT = 2300.0
+#: where a blend between the laminar and turbulent laws ends, Reynolds. Above it, Colebrook is the
+#: law this package uses and the transition has no say; the band 2300 to 4000 is the one a step
+#: model pretends does not exist.
+TURBULENT_LIMIT = 4000.0
 
 
 def area(d: float) -> float:
@@ -72,13 +76,27 @@ def colebrook_residual(rel_roughness: float, re: float, f: float) -> float:
     )
 
 
-def friction_factor(q: float, d: float, fluid: Fluid, roughness: float) -> float:
-    """Laminar below Re = 2300, Colebrook above it. No interpolation between."""
+def friction_factor(q: float, d: float, fluid: Fluid, roughness: float,
+                    transition: str = "step") -> float:
+    """Laminar below Re = 2300, Colebrook above it.
+
+    ``transition="step"`` is the shipped model: the law changes at 2300 and nothing is interpolated,
+    which is a discontinuity in f of the size this package's transition section measures.
+    ``transition="smooth"`` blends the two laws across 2300 to 4000 in log Reynolds, which is not a
+    transition model either - a real transition depends on disturbance, not on Reynolds alone - but
+    it is continuous, and the section says what that is worth.
+    """
     re = reynolds(q, d, fluid)
     if re < 1e-9:
         return 0.0
     if re < LAMINAR_LIMIT:
         return 64.0 / re
+    if transition == "smooth" and re < TURBULENT_LIMIT:
+        lam = 64.0 / LAMINAR_LIMIT
+        tur = colebrook(roughness / d, TURBULENT_LIMIT)
+        x = (math.log(re) - math.log(LAMINAR_LIMIT)) / (math.log(TURBULENT_LIMIT)
+                                                        - math.log(LAMINAR_LIMIT))
+        return lam + x * (tur - lam)
     return colebrook(roughness / d, re)
 
 

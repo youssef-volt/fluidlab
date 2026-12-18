@@ -5,6 +5,7 @@ Run with:  python -m unittest discover -s tests -v
 
 import math
 import os
+import pathlib
 import sys
 import unittest
 
@@ -184,6 +185,53 @@ class TestTransient(unittest.TestCase):
         # the case has to stay laminar for Hagen-Poiseuille to be the right law
         re = fluids.reynolds(result["trace"][0][2], 0.008, WATER_20C)
         self.assertLess(re, 1500.0)
+
+
+class TransitionTest(unittest.TestCase):
+    """The step at Re = 2300 and the blend that replaces it."""
+
+    d = 0.0210
+    eps = 4.5e-5
+
+    def _q(self, re):
+        return re * WATER_20C.nu * math.pi * self.d / 4.0
+
+    def test_the_step_model_jumps_at_the_laminar_limit(self):
+        below = fluids.friction_factor(self._q(2299.0), self.d, WATER_20C, self.eps)
+        above = fluids.friction_factor(self._q(2301.0), self.d, WATER_20C, self.eps)
+        self.assertGreater(above / below - 1.0, 0.5)
+
+    def test_the_blend_is_continuous_across_the_same_boundary(self):
+        below = fluids.friction_factor(self._q(2299.0), self.d, WATER_20C, self.eps, "smooth")
+        above = fluids.friction_factor(self._q(2301.0), self.d, WATER_20C, self.eps, "smooth")
+        self.assertLess(abs(above / below - 1.0), 0.01)
+
+    def test_the_blend_is_the_step_outside_the_band(self):
+        for re in (500.0, 1500.0, 6000.0, 20000.0):
+            q = self._q(re)
+            self.assertAlmostEqual(
+                fluids.friction_factor(q, self.d, WATER_20C, self.eps),
+                fluids.friction_factor(q, self.d, WATER_20C, self.eps, "smooth"), places=12)
+
+    def test_the_blend_runs_between_the_two_laws(self):
+        lam = 64.0 / fluids.LAMINAR_LIMIT
+        tur = fluids.colebrook(self.eps / self.d, fluids.TURBULENT_LIMIT)
+        last = None
+        for re in (2300.0, 2600.0, 3000.0, 3500.0, 3999.0):
+            f = fluids.friction_factor(self._q(re), self.d, WATER_20C, self.eps, "smooth")
+            self.assertGreaterEqual(f, min(lam, tur) - 1e-12)
+            self.assertLessEqual(f, max(lam, tur) + 1e-12)
+            if last is not None:
+                self.assertGreaterEqual(f, last)      # monotone in the band
+            last = f
+
+    def test_the_readme_transition_table_is_what_bench_writes(self):
+        import bench
+        case = bench.transition_case()
+        root = pathlib.Path(__file__).resolve().parent.parent
+        text = (root / "README.md").read_text()
+        self.assertIn(bench.md_transition(case), text)
+        self.assertGreater(case["jump_pct"], 50.0)
 
 
 if __name__ == "__main__":

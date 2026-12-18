@@ -27,7 +27,7 @@ FIG = ROOT / "figures"
 RES = ROOT / "results"
 DOCS = ROOT / "docs"
 
-DN = {50: 0.0525, 65: 0.0680, 80: 0.0800, 100: 0.1023}
+DN = {20: 0.0210, 32: 0.0355, 50: 0.0525, 65: 0.0680, 80: 0.0800, 100: 0.1023}
 EPS = 4.5e-5
 LPS = 1e-3
 
@@ -62,6 +62,43 @@ def friction_case() -> dict:
             "gradient": loss["gradient"],
         })
     return {"d": d, "label": dn_label(d), "rows": rows}
+
+
+def transition_case() -> dict:
+    """What the step at Re = 2300 costs, and what a blend across 2300 to 4000 is worth.
+
+    A DN20 pipe walks Reynolds from laminar, across the band and out the other side, with points just
+    either side of both boundaries, so the discontinuity is on the table rather than an argument.
+    """
+    d = DN[20]
+    q_lam = fluids.LAMINAR_LIMIT * WATER_20C.nu * math.pi * d / 4.0
+    q_tur = fluids.TURBULENT_LIMIT * WATER_20C.nu * math.pi * d / 4.0
+    rows = []
+    for q_lps in (q_lam * 0.6e3, q_lam * 0.9e3, q_lam * 0.999e3, q_lam * 1.001e3,
+                  (q_lam + q_tur) * 0.5e3, q_tur * 0.999e3, q_tur * 1.001e3, q_tur * 1.5e3,
+                  q_tur * 2.5e3):
+        q = q_lps * LPS
+        step = fluids.head_loss(q, d, 1.0, WATER_20C, EPS, 0.0)
+        smooth_f = fluids.friction_factor(q, d, WATER_20C, EPS, "smooth")
+        v = abs(fluids.velocity(q, d))
+        smooth_grad = smooth_f * v * v / (2.0 * fluids.G) / d
+        rows.append({
+            "q_lps": q_lps,
+            "re": step["reynolds"],
+            "f_step": step["friction_factor"],
+            "f_smooth": smooth_f,
+            "gradient_step": step["gradient"],
+            "gradient_smooth": smooth_grad,
+            "regime": ("laminar" if step["reynolds"] < fluids.LAMINAR_LIMIT
+                       else "band" if step["reynolds"] < fluids.TURBULENT_LIMIT else "turbulent"),
+        })
+    # the jump: f just below and just above 2300, at the same pipe
+    q_lo = fluids.LAMINAR_LIMIT * 0.999 * WATER_20C.nu * math.pi * d / 4.0
+    q_hi = fluids.LAMINAR_LIMIT * 1.001 * WATER_20C.nu * math.pi * d / 4.0
+    f_lo = fluids.friction_factor(q_lo, d, WATER_20C, EPS)
+    f_hi = fluids.friction_factor(q_hi, d, WATER_20C, EPS)
+    return {"d": d, "label": dn_label(d), "rows": rows,
+            "f_below": f_lo, "f_above": f_hi, "jump_pct": 100.0 * (f_hi / f_lo - 1.0)}
 
 
 # --------------------------------------------------------------------------
@@ -415,6 +452,17 @@ def md_friction(fr: dict) -> str:
     return "\n".join(lines)
 
 
+def md_transition(tc: dict) -> str:
+    lines = ["| Flow (L/s) | Reynolds | Regime | f, step model | f, blended | Gradient, step"
+             " (m/m) | Gradient, blended (m/m) |",
+             "| ---: | ---: | --- | ---: | ---: | ---: | ---: |"]
+    for r in tc["rows"]:
+        lines.append(f"| {r['q_lps']:.4f} | {r['re']:.0f} | {r['regime']} | {r['f_step']:.5f} |"
+                     f" {r['f_smooth']:.5f} | {r['gradient_step']:.5f} |"
+                     f" {r['gradient_smooth']:.5f} |")
+    return "\n".join(lines)
+
+
 def md_sizing(sc: dict) -> str:
     lines = ["| Target velocity (m/s) | Diameter that gives it (mm) | Next size up |",
              "| ---: | ---: | --- |"]
@@ -582,9 +630,11 @@ def main() -> None:
     pc = pump_case()
     nc = network_case()
     tc = transient_case()
+    tr = transition_case()
     checks = verification(fr, pc, nc, tc)
     data = {"friction": fr, "sizing": sc, "pump": pc, "network": nc,
             "transient": {k: v for k, v in tc.items() if not k.endswith("trace")},
+            "transition": tr,
             "verification": checks}
     (RES / "bench.json").write_text(json.dumps(data, indent=2))
 
@@ -599,6 +649,7 @@ def main() -> None:
     replace_block(readme, "pump", md_pump(pc))
     replace_block(readme, "network", md_network(nc))
     replace_block(readme, "transient", md_transient(tc))
+    replace_block(readme, "transition", md_transition(tr))
     replace_block(readme, "verification", md_verification(checks))
     write_docs(data)
 
@@ -608,6 +659,8 @@ def main() -> None:
           f" continuity {nc['continuity_residual']:.2e}, loop {nc['loop_residual']:.2e}")
     print(f"fill to 4 m in {tc['fill_runs'][-1]['t_fill']:.1f} s at dt = 1.25 s")
     print(f"drain: tau {tc['drain_tau']:.1f} s, end error {tc['drain_end']['rel_error'] * 100:.2f}%")
+    print(f"transition: f jumps {tr['jump_pct']:.1f}% across Re = 2300"
+          f" ({tr['f_below']:.5f} to {tr['f_above']:.5f}) on {tr['label']}")
     for r in checks:
         print(f"  {r['check']}: {r['measured']:.3e} {r['unit']}")
 

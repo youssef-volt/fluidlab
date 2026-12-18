@@ -13,7 +13,7 @@ Requires Python 3.10 or later.
 ```sh
 python -m pip install -r requirements.txt
 python bench.py                                  # figures, tables, docs/index.html
-python -m unittest discover -s tests -v          # 18 checks
+python -m unittest discover -s tests -v          # 23 checks
 ```
 
 `bench.py` writes `results/bench.json`, the four figures in `figures/`, and the page in `docs/`.
@@ -42,6 +42,8 @@ carries at the same flow:
 
 | Pipe | Velocity at 5 L/s (m/s) | Friction head per 100 m (m) |
 | --- | ---: | ---: |
+| DN20 | 14.44 | 1235.97 |
+| DN32 | 5.05 | 81.18 |
 | DN50 | 2.31 | 11.03 |
 | DN65 | 1.38 | 3.00 |
 | DN80 | 0.99 | 1.34 |
@@ -166,6 +168,41 @@ below if you want it again.
 | laminar drain against h = h0 exp(-t/tau) | 1.604e-09 | % | tau from Hagen-Poiseuille, 3000 s of drain at dt = 5 s |
 <!-- verification:end -->
 
+## Where the switch is a step
+
+`friction_factor` changes law at Reynolds 2300: below it `64/Re`, above it Colebrook. Nothing is
+interpolated, so the friction factor jumps as the flow crosses 2300, and a design near the boundary
+inherits the jump. On a DN20 pipe, with points either side of both boundaries:
+
+<!-- transition:start -->
+| Flow (L/s) | Reynolds | Regime | f, step model | f, blended | Gradient, step (m/m) | Gradient, blended (m/m) |
+| ---: | ---: | --- | ---: | ---: | ---: | ---: |
+| 0.0228 | 1380 | laminar | 0.04638 | 0.04638 | 0.00049 | 0.00049 |
+| 0.0343 | 2070 | laminar | 0.03092 | 0.03092 | 0.00073 | 0.00073 |
+| 0.0380 | 2298 | laminar | 0.02785 | 0.02785 | 0.00082 | 0.00082 |
+| 0.0381 | 2302 | band | 0.04898 | 0.02785 | 0.00144 | 0.00082 |
+| 0.0522 | 3150 | band | 0.04480 | 0.03590 | 0.00247 | 0.00198 |
+| 0.0662 | 3996 | band | 0.04204 | 0.04200 | 0.00372 | 0.00372 |
+| 0.0663 | 4004 | turbulent | 0.04202 | 0.04202 | 0.00374 | 0.00374 |
+| 0.0993 | 6000 | turbulent | 0.03801 | 0.03801 | 0.00759 | 0.00759 |
+| 0.1656 | 10000 | turbulent | 0.03399 | 0.03399 | 0.01886 | 0.01886 |
+<!-- transition:end -->
+
+Two things are worth reading. The first is the size: 0.1% more flow takes the friction factor from
+0.02785 to 0.04898, 76% higher, so the head loss per metre jumps by 76% for a change in flow no
+instrument would see. Part of that is the step and part is Colebrook being used below the Reynolds
+where it is valid - it is a turbulent correlation and 2300 is not turbulent - which is the honest
+description of what a step model does at its own boundary. The second is the band: from 2300 to 4000
+the blended column climbs from 0.0279 to the same turbulent value, and outside the band the two
+models are identical, so nothing above changes.
+
+`transition="smooth"` is not a transition model, and the Limits say so: a real transition depends on
+how disturbed the flow is, not on Reynolds alone, so the blend removes the discontinuity and puts
+nothing physical in its place. What it is good for is a design that has to sit in the band - a DN20
+instrumentation or dosing line at a few hundredths of a litre per second - where the step model's
+answer depends on which side of 2300 the pump curve happens to land. Every other case in this README
+is turbulent at 2300 several times over, so the choice does not reach them.
+
 ## Limits
 
 Steady, incompressible, single-phase water. Transients are quasi-steady: the pipe's flow is solved at
@@ -174,7 +211,10 @@ surge. Minor losses are whatever `K` you supply; there is no fittings database. 
 parabola through three points, not a manufacturer's table, and there is no NPSH or cavitation model,
 so a suction-side design is out of scope. The network solver assumes one fixed-head source and known
 demands; it does not solve for pressure-dependent demand. The laminar-turbulent switch is a step at
-Re = 2300, not a transition model.
+Re = 2300 by default, which is worth a 76% jump in friction factor on a DN20 pipe (measured in the
+transition section above); `transition="smooth"` blends the two laws across 2300 to 4000 in log
+Reynolds, and that blend is continuous but no more physical than the step, because a real transition
+depends on how disturbed the flow is and neither model contains that.
 
 ## Layout
 
