@@ -19,7 +19,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
-from fluidlab import fluids, npsh, network, pump, transient
+from fluidlab import fluids, npsh, network, pump, surge, transient
 from fluidlab.fluids import G, WATER_20C
 
 ROOT = pathlib.Path(__file__).resolve().parent
@@ -489,6 +489,29 @@ def md_npsh(nc: dict) -> str:
     return "\n".join(lines)
 
 
+def surge_case() -> dict:
+    """What a fast closure costs the pipe the pump case runs in."""
+    d = DN[100]
+    rows = surge.table((2.0, 5.0, 10.0), d, 180.0, 0.004, "steel", close_s=0.05)
+    slow = surge.closure_case(5e-3, d, 180.0, 0.004, surge.MATERIALS["steel"], 2.0)
+    pvc = surge.closure_case(5e-3, d, 180.0, 0.004, surge.MATERIALS["pvc"], 0.05)
+    return {"d": d, "label": dn_label(d), "rows": rows, "close_s": 0.05,
+            "slow_close_s": 2.0, "slow_head_rise_m": slow["head_rise_m"],
+            "pvc_wave_speed": pvc["wave_speed_s" if False else "wave_speed_m_s"],
+            "pvc_head_rise_m": pvc["head_rise_m"]}
+
+
+def md_surge(sc: dict) -> str:
+    lines = ["| Flow (L/s) | Velocity (m/s) | Wave speed (m/s) | Round trip (s) | Head rise (m) |"
+             " Pressure rise (bar) |",
+             "| ---: | ---: | ---: | ---: | ---: | ---: |"]
+    for r in sc["rows"]:
+        lines.append(f"| {r['q_lps']:.1f} | {r['velocity_m_s']:.2f} | {r['wave_speed_m_s']:.0f} |"
+                     f" {r['critical_time_s']:.2f} | {r['head_rise_m']:.1f} |"
+                     f" {r['pressure_rise_bar']:.2f} |")
+    return "\n".join(lines)
+
+
 def md_sizing(sc: dict) -> str:
     lines = ["| Target velocity (m/s) | Diameter that gives it (mm) | Next size up |",
              "| ---: | ---: | --- |"]
@@ -658,11 +681,13 @@ def main() -> None:
     tc = transient_case()
     tr = transition_case()
     np_ = npsh_case()
+    sg = surge_case()
     checks = verification(fr, pc, nc, tc)
     data = {"friction": fr, "sizing": sc, "pump": pc, "network": nc,
             "transient": {k: v for k, v in tc.items() if not k.endswith("trace")},
             "transition": tr,
             "npsh": np_,
+            "surge": sg,
             "verification": checks}
     (RES / "bench.json").write_text(json.dumps(data, indent=2))
 
@@ -679,6 +704,7 @@ def main() -> None:
     replace_block(readme, "transient", md_transient(tc))
     replace_block(readme, "transition", md_transition(tr))
     replace_block(readme, "npsh", md_npsh(np_))
+    replace_block(readme, "surge", md_surge(sg))
     replace_block(readme, "verification", md_verification(checks))
     write_docs(data)
 

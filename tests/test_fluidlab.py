@@ -11,7 +11,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from fluidlab import fluids, network, npsh, pump, transient
+from fluidlab import fluids, network, npsh, pump, surge, transient
 from fluidlab.fluids import G, WATER_20C
 
 
@@ -270,6 +270,37 @@ class NpshTest(unittest.TestCase):
         text = (pathlib.Path(__file__).resolve().parent.parent / "README.md").read_text()
         self.assertIn(bench.md_npsh(case), text)
         self.assertLess(case["cavitation_lps_lift2"], case["q_rated_lps"])
+
+
+class SurgeTest(unittest.TestCase):
+    """Water hammer: the wave speed, Joukowsky's rise, and the closure that is fast enough for it."""
+
+    def test_the_wave_speed_is_the_textbook_one_for_steel_and_slower_in_plastic(self):
+        steel = surge.wave_speed(0.1023, 0.004, surge.MATERIALS["steel"])
+        pvc = surge.wave_speed(0.1023, 0.004, surge.MATERIALS["pvc"])
+        self.assertTrue(1200.0 < steel < 1400.0, steel)      # water in a steel pipe, ~1300 m/s
+        self.assertTrue(250.0 < pvc < 450.0, pvc)            # a polymer pipe is a softer spring
+        self.assertLess(pvc, steel)
+
+    def test_joukowsky_gives_about_twelve_bar_per_metre_per_second(self):
+        a = 1300.0
+        rise_bar = surge.joukowsky_head_m(a, 1.0) * fluids.WATER_20C.rho * fluids.G / 1e5
+        self.assertAlmostEqual(rise_bar, 13.0, places=1)
+
+    def test_a_closure_faster_than_the_round_trip_gets_the_full_rise(self):
+        d, length = 0.1023, 180.0
+        fast = surge.closure_case(5e-3, d, length, 0.004, surge.MATERIALS["steel"], 0.05)
+        slow = surge.closure_case(5e-3, d, length, 0.004, surge.MATERIALS["steel"], 2.0)
+        self.assertTrue(fast["fast_closure"])
+        self.assertAlmostEqual(fast["head_rise_m"], fast["head_rise_instant_m"], places=6)
+        self.assertFalse(slow["fast_closure"])
+        self.assertLess(slow["head_rise_m"], fast["head_rise_m"] / 5.0)
+
+    def test_the_readme_surge_table_is_what_bench_writes(self):
+        import bench
+        case = bench.surge_case()
+        text = (pathlib.Path(__file__).resolve().parent.parent / "README.md").read_text()
+        self.assertIn(bench.md_surge(case), text)
 
 
 if __name__ == "__main__":

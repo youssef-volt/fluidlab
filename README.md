@@ -13,7 +13,7 @@ Requires Python 3.10 or later.
 ```sh
 python -m pip install -r requirements.txt
 python bench.py                                  # figures, tables, docs/index.html
-python -m unittest discover -s tests -v          # 28 checks
+python -m unittest discover -s tests -v          # 32 checks
 ```
 
 `bench.py` writes `results/bench.json`, the four figures in `figures/`, and the page in `docs/`.
@@ -135,6 +135,37 @@ What this does not do is model cavitation itself. The margin going negative says
 it says nothing about the head drop, the noise, the erosion or the damage curve, and the pump's NPSH
 requirement is an assumed parabola through one point rather than a measured curve.
 
+## What a fast valve closure costs the pipe
+
+The Limits say transients here are quasi-steady: no water hammer, no inertia in the column, no surge.
+That is the largest thing missing from a filling or draining calculation, and it is closed form, so it
+can be priced. A valve that shuts faster than the pressure wave takes to reach the reservoir and come
+back stops the column before any of it can be relieved, and the rise is Joukowsky's `dH = a dv / g`
+with the wave speed in the pipe rather than in open water: Korteweg's form slows it by the pipe wall's
+own stretch.
+
+The pump case's line, DN100 steel with a 4 mm wall and 180 m long, closed in 50 ms:
+
+<!-- surge:start -->
+| Flow (L/s) | Velocity (m/s) | Wave speed (m/s) | Round trip (s) | Head rise (m) | Pressure rise (bar) |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 2.0 | 0.24 | 1300 | 0.28 | 32.3 | 3.16 |
+| 5.0 | 0.61 | 1300 | 0.28 | 80.6 | 7.89 |
+| 10.0 | 1.22 | 1300 | 0.28 | 161.3 | 15.78 |
+<!-- surge:end -->
+
+The wave speed is 1300 m/s in steel, which is the textbook figure, and 323 m/s in PVC - a polymer pipe
+is a much softer spring, and it turns a 5 L/s stop from 80 m of head into 20. The round trip on this
+line is 0.28 s, so a 50 ms closure is an instantaneous one and the full Joukowsky rise applies: 7.9 bar
+on top of whatever the pump was already making, for a stop from 0.61 m/s. Closing the same valve over
+2 s instead takes the rise to 11.2 m, a seventh of it, because the wave is relieved on every trip.
+
+So the surge is not a detail on this line: the pump case's own operating point would put 7.9 bar
+through a pipe sized for a few metres of head. Nothing in this repository models what happens after
+that - the wave, its reflection, the column separation if the head falls below vapour pressure - so the
+number here is the first peak of a bound, not a transient simulation. The Limits entry says exactly
+that.
+
 ## The network
 
 Six pipes, two loops, 10 L/s drawn across four nodes:
@@ -246,7 +277,10 @@ is turbulent at 2300 several times over, so the choice does not reach them.
 
 Steady, incompressible, single-phase water. Transients are quasi-steady: the pipe's flow is solved at
 each level and the level is integrated, so there is no water hammer, no inertia in the column, and no
-surge. Minor losses are whatever `K` you supply; there is no fittings database. The pump curve is a
+surge in the simulation. The surge section above prices the peak a fast closure puts on the pipe -
+Joukowsky's `a dv / g` with Korteweg's wave speed, 1300 m/s in steel and 323 in PVC on this line, 7.9
+bar for a 50 ms stop at the pump case's own flow - but that is a bound on the first peak, not a
+transient: nothing here models the wave, its reflection, or column separation. Minor losses are whatever `K` you supply; there is no fittings database. The pump curve is a
 parabola through three points, not a manufacturer's table. The suction side has an NPSH check now
 (`fluidlab/npsh.py`, the section above): available NPSH from atmospheric and vapour pressure less the
 lift and the suction losses, required NPSH as a `k q^2` parabola through one rated point, and the flow

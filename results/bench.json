@@ -447,6 +447,50 @@
     "cavitation_lps_flooded": 1.9941679647647497,
     "static_head_m": 10.112532362712166
   },
+  "surge": {
+    "d": 0.1023,
+    "label": "DN100",
+    "rows": [
+      {
+        "q_lps": 2.0,
+        "velocity_m_s": 0.24332618489027308,
+        "wave_speed_m_s": 1299.7716617716876,
+        "critical_time_s": 0.2769717255639291,
+        "close_s": 0.05,
+        "head_rise_m": 32.250409639111744,
+        "head_rise_instant_m": 32.250409639111744,
+        "pressure_rise_bar": 3.156991964239579,
+        "fast_closure": true
+      },
+      {
+        "q_lps": 5.0,
+        "velocity_m_s": 0.6083154622256827,
+        "wave_speed_m_s": 1299.7716617716876,
+        "critical_time_s": 0.2769717255639291,
+        "close_s": 0.05,
+        "head_rise_m": 80.62602409777935,
+        "head_rise_instant_m": 80.62602409777935,
+        "pressure_rise_bar": 7.892479910598945,
+        "fast_closure": true
+      },
+      {
+        "q_lps": 10.0,
+        "velocity_m_s": 1.2166309244513653,
+        "wave_speed_m_s": 1299.7716617716876,
+        "critical_time_s": 0.2769717255639291,
+        "close_s": 0.05,
+        "head_rise_m": 161.2520481955587,
+        "head_rise_instant_m": 161.2520481955587,
+        "pressure_rise_bar": 15.78495982119789,
+        "fast_closure": true
+      }
+    ],
+    "close_s": 0.05,
+    "slow_close_s": 2.0,
+    "slow_head_rise_m": 11.16556450986044,
+    "pvc_wave_speed": 323.05555022733535,
+    "pvc_head_rise_m": 20.039431035176513
+  },
   "verification": [
     {
       "check": "laminar friction factor against 64/Re",
