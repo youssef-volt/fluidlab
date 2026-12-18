@@ -13,7 +13,7 @@ Requires Python 3.10 or later.
 ```sh
 python -m pip install -r requirements.txt
 python bench.py                                  # figures, tables, docs/index.html
-python -m unittest discover -s tests -v          # 23 checks
+python -m unittest discover -s tests -v          # 28 checks
 ```
 
 `bench.py` writes `results/bench.json`, the four figures in `figures/`, and the page in `docs/`.
@@ -95,6 +95,45 @@ The operating point sits 1.31 times the best-efficiency flow: the pipe is easier
 so it runs out past its best point. That is the common way a selection ends up off its BEP without
 anyone noticing, and the speed table above shows the same pipe pulled back to 0.7 n lands at 7.1 L/s
 and 72%.
+
+## Whether the suction side can feed it
+
+The Limits said there is no NPSH or cavitation model, so a suction-side design is out of scope. It is
+in scope now, with the two numbers a pump datasheet carries. What the system offers the impeller eye
+is `(p_atm - p_v) / (rho g)` less the static suction lift and the suction line's own losses; what the
+pump needs is a parameter, taken as `k q^2` through one rated point, which is the shape most
+centrifugal pumps follow. Cavitation starts where the two meet, and that - not the pump curve - is
+what sizes a suction line.
+
+A DN20 line, 3 m long, K = 1.5, drawing from a sump 2 m below the pump, feeding a pump rated at
+2.0 L/s and 2.0 m of NPSH:
+
+<!-- npsh:start -->
+| Flow (L/s) | Suction velocity (m/s) | NPSH available (m) | NPSH required (m) | Margin (m) |
+| ---: | ---: | ---: | ---: | ---: |
+| 0.50 | 1.44 | 7.52 | 0.12 | +7.40 |
+| 1.00 | 2.89 | 5.87 | 0.50 | +5.37 |
+| 1.50 | 4.33 | 3.18 | 1.12 | +2.05 |
+| 1.74 | 5.02 | 1.51 | 1.51 | -0.00 |
+| 2.00 | 5.77 | -0.56 | 2.00 | -2.56 |
+| 2.50 | 7.22 | -5.34 | 3.12 | -8.47 |
+<!-- npsh:end -->
+
+The static head at 20 C is 10.11 m, and the suction line eats it fast: 5 m/s of suction velocity at
+the cavitation flow, where the ordinary rule of thumb for a suction line is 1 to 1.5 m/s. The line
+cavitates at 1.74 L/s against a pump rated at 2.0, so it cannot deliver its rating at all. Flooding
+the suction - a lift of -0.5 m instead of +2 m - only moves that to 1.99 L/s, which is worth knowing
+before anyone spends money on the sump: both the loss and the pump's own requirement grow as `q^2`,
+so two and a half metres of static head buys a fifth of a litre per second. The lever that works is
+the pipe. At 1.5 L/s the line is already at 4.3 m/s, and a DN32 line at the same flow would be at
+1.5 m/s with 0.42 m of loss against 4.93 m.
+
+So the design lesson is the one the Limits entry was hiding: on the suction side the pipe, not the
+pump, is the constraint, and a line sized for a sensible velocity clears this by a wide margin.
+
+What this does not do is model cavitation itself. The margin going negative says cavitation starts;
+it says nothing about the head drop, the noise, the erosion or the damage curve, and the pump's NPSH
+requirement is an assumed parabola through one point rather than a measured curve.
 
 ## The network
 
@@ -208,8 +247,11 @@ is turbulent at 2300 several times over, so the choice does not reach them.
 Steady, incompressible, single-phase water. Transients are quasi-steady: the pipe's flow is solved at
 each level and the level is integrated, so there is no water hammer, no inertia in the column, and no
 surge. Minor losses are whatever `K` you supply; there is no fittings database. The pump curve is a
-parabola through three points, not a manufacturer's table, and there is no NPSH or cavitation model,
-so a suction-side design is out of scope. The network solver assumes one fixed-head source and known
+parabola through three points, not a manufacturer's table. The suction side has an NPSH check now
+(`fluidlab/npsh.py`, the section above): available NPSH from atmospheric and vapour pressure less the
+lift and the suction losses, required NPSH as a `k q^2` parabola through one rated point, and the flow
+where they meet. That is a margin, not a cavitation model - no head drop, no noise, no erosion, and
+the requirement is assumed rather than measured. The network solver assumes one fixed-head source and known
 demands; it does not solve for pressure-dependent demand. The laminar-turbulent switch is a step at
 Re = 2300 by default, which is worth a 76% jump in friction factor on a DN20 pipe (measured in the
 transition section above); `transition="smooth"` blends the two laws across 2300 to 4000 in log

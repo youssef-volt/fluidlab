@@ -11,7 +11,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from fluidlab import fluids, network, pump, transient
+from fluidlab import fluids, network, npsh, pump, transient
 from fluidlab.fluids import G, WATER_20C
 
 
@@ -232,6 +232,44 @@ class TransitionTest(unittest.TestCase):
         text = (root / "README.md").read_text()
         self.assertIn(bench.md_transition(case), text)
         self.assertGreater(case["jump_pct"], 50.0)
+
+
+class NpshTest(unittest.TestCase):
+    """The suction side: available NPSH, required NPSH, and where they meet."""
+
+    def test_the_vapour_pressure_matches_the_steam_tables(self):
+        self.assertAlmostEqual(fluids.WATER_20C.rho, 998.2, places=1)
+        # the correlation is within half a percent of the steam tables, which is far inside what a
+        # suction-side margin cares about
+        for temp, table_pa in ((20.0, 2339.0), (50.0, 12352.0)):
+            got = npsh.vapour_pressure_pa(temp)
+            self.assertLess(abs(got - table_pa) / table_pa, 0.005, (temp, got, table_pa))
+
+    def test_the_static_head_is_ten_metres_at_twenty_degrees(self):
+        static = (npsh.P_ATM_PA - npsh.vapour_pressure_pa(20.0)) / (fluids.WATER_20C.rho * fluids.G)
+        self.assertAlmostEqual(static, 10.11, places=2)
+
+    def test_available_npsh_falls_with_flow_and_with_lift(self):
+        kw = dict(d=0.021, suction_length_m=3.0, k_minor=1.5)
+        low = npsh.npsh_available_m(0.5e-3, suction_lift_m=2.0, **kw)
+        high = npsh.npsh_available_m(2.0e-3, suction_lift_m=2.0, **kw)
+        self.assertLess(high, low)
+        self.assertLess(npsh.npsh_available_m(0.5e-3, suction_lift_m=2.0, **kw),
+                        npsh.npsh_available_m(0.5e-3, suction_lift_m=0.0, **kw))
+
+    def test_the_cavitation_flow_is_where_the_margin_reaches_zero(self):
+        kw = dict(d=0.021, suction_length_m=3.0, suction_lift_m=2.0, k_minor=1.5)
+        q = npsh.cavitation_flow(2.0e-3, 2.0, **kw)
+        margin = (npsh.npsh_available_m(q, **kw) - npsh.npsh_required_m(q, 2.0e-3, 2.0))
+        self.assertLess(abs(margin), 1e-6)
+        self.assertGreater(q, 0.0)
+
+    def test_the_readme_npsh_table_is_what_bench_writes(self):
+        import bench
+        case = bench.npsh_case()
+        text = (pathlib.Path(__file__).resolve().parent.parent / "README.md").read_text()
+        self.assertIn(bench.md_npsh(case), text)
+        self.assertLess(case["cavitation_lps_lift2"], case["q_rated_lps"])
 
 
 if __name__ == "__main__":

@@ -19,7 +19,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
-from fluidlab import fluids, network, pump, transient
+from fluidlab import fluids, npsh, network, pump, transient
 from fluidlab.fluids import G, WATER_20C
 
 ROOT = pathlib.Path(__file__).resolve().parent
@@ -463,6 +463,32 @@ def md_transition(tc: dict) -> str:
     return "\n".join(lines)
 
 
+def npsh_case() -> dict:
+    """A suction side: what the system offers, what the pump needs, and where they meet."""
+    d = DN[20]
+    q_rated, npsh_rated = 2.0e-3, 2.0
+    flows = (0.5, 1.0, 1.5, 1.74, 2.0, 2.5)
+    rows = npsh.table(flows, q_rated, npsh_rated, d, 3.0, suction_lift_m=2.0, k_minor=1.5)
+    cav_lift = npsh.cavitation_flow(q_rated, npsh_rated, d, 3.0, suction_lift_m=2.0, k_minor=1.5)
+    cav_flood = npsh.cavitation_flow(q_rated, npsh_rated, d, 3.0, suction_lift_m=-0.5, k_minor=1.5)
+    return {"d": d, "label": dn_label(d), "rows": rows, "q_rated_lps": q_rated * 1e3,
+            "npsh_rated_m": npsh_rated, "suction_length_m": 3.0, "k_minor": 1.5,
+            "cavitation_lps_lift2": cav_lift * 1e3 if cav_lift else None,
+            "cavitation_lps_flooded": cav_flood * 1e3 if cav_flood else None,
+            "static_head_m": (npsh.P_ATM_PA - npsh.vapour_pressure_pa(20.0))
+            / (fluids.WATER_20C.rho * fluids.G)}
+
+
+def md_npsh(nc: dict) -> str:
+    lines = ["| Flow (L/s) | Suction velocity (m/s) | NPSH available (m) | NPSH required (m) |"
+             " Margin (m) |",
+             "| ---: | ---: | ---: | ---: | ---: |"]
+    for r in nc["rows"]:
+        lines.append(f"| {r['q_lps']:.2f} | {r['velocity_m_s']:.2f} | {r['npsh_available_m']:.2f} |"
+                     f" {r['npsh_required_m']:.2f} | {r['margin_m']:+.2f} |")
+    return "\n".join(lines)
+
+
 def md_sizing(sc: dict) -> str:
     lines = ["| Target velocity (m/s) | Diameter that gives it (mm) | Next size up |",
              "| ---: | ---: | --- |"]
@@ -631,10 +657,12 @@ def main() -> None:
     nc = network_case()
     tc = transient_case()
     tr = transition_case()
+    np_ = npsh_case()
     checks = verification(fr, pc, nc, tc)
     data = {"friction": fr, "sizing": sc, "pump": pc, "network": nc,
             "transient": {k: v for k, v in tc.items() if not k.endswith("trace")},
             "transition": tr,
+            "npsh": np_,
             "verification": checks}
     (RES / "bench.json").write_text(json.dumps(data, indent=2))
 
@@ -650,6 +678,7 @@ def main() -> None:
     replace_block(readme, "network", md_network(nc))
     replace_block(readme, "transient", md_transient(tc))
     replace_block(readme, "transition", md_transition(tr))
+    replace_block(readme, "npsh", md_npsh(np_))
     replace_block(readme, "verification", md_verification(checks))
     write_docs(data)
 
@@ -661,6 +690,8 @@ def main() -> None:
     print(f"drain: tau {tc['drain_tau']:.1f} s, end error {tc['drain_end']['rel_error'] * 100:.2f}%")
     print(f"transition: f jumps {tr['jump_pct']:.1f}% across Re = 2300"
           f" ({tr['f_below']:.5f} to {tr['f_above']:.5f}) on {tr['label']}")
+    print(f"npsh: {np_['cavitation_lps_lift2']:.2f} L/s with a 2 m lift,"
+          f" {np_['cavitation_lps_flooded']:.2f} L/s flooded")
     for r in checks:
         print(f"  {r['check']}: {r['measured']:.3e} {r['unit']}")
 

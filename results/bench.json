@@ -392,6 +392,61 @@
     "f_above": 0.04898026791799981,
     "jump_pct": 75.8468149924815
   },
+  "npsh": {
+    "d": 0.021,
+    "label": "DN20",
+    "rows": [
+      {
+        "q_lps": 0.5,
+        "velocity_m_s": 1.4435822502666242,
+        "npsh_available_m": 7.522820252350175,
+        "npsh_required_m": 0.125,
+        "margin_m": 7.397820252350175
+      },
+      {
+        "q_lps": 1.0,
+        "velocity_m_s": 2.8871645005332485,
+        "npsh_available_m": 5.873228549503679,
+        "npsh_required_m": 0.5,
+        "margin_m": 5.373228549503679
+      },
+      {
+        "q_lps": 1.5,
+        "velocity_m_s": 4.3307467507998725,
+        "npsh_available_m": 3.1779559591480524,
+        "npsh_required_m": 1.125,
+        "margin_m": 2.0529559591480524
+      },
+      {
+        "q_lps": 1.74,
+        "velocity_m_s": 5.023666230927852,
+        "npsh_available_m": 1.5133670839344049,
+        "npsh_required_m": 1.5138,
+        "margin_m": -0.00043291606559514584
+      },
+      {
+        "q_lps": 2.0,
+        "velocity_m_s": 5.774329001066497,
+        "npsh_available_m": -0.5612767294423548,
+        "npsh_required_m": 2.0,
+        "margin_m": -2.561276729442355
+      },
+      {
+        "q_lps": 2.5,
+        "velocity_m_s": 7.217911251333121,
+        "npsh_available_m": -5.3439505704853545,
+        "npsh_required_m": 3.125,
+        "margin_m": -8.468950570485354
+      }
+    ],
+    "q_rated_lps": 2.0,
+    "npsh_rated_m": 2.0,
+    "suction_length_m": 3.0,
+    "k_minor": 1.5,
+    "cavitation_lps_lift2": 1.739952824104691,
+    "cavitation_lps_flooded": 1.9941679647647497,
+    "static_head_m": 10.112532362712166
+  },
   "verification": [
     {
       "check": "laminar friction factor against 64/Re",
