@@ -6,6 +6,7 @@ Run with:  python -m unittest discover -s tests -v
 import math
 import os
 import pathlib
+import re
 import sys
 import unittest
 
@@ -486,3 +487,27 @@ class TestUnsteadyFriction(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestTheStatedCounts(unittest.TestCase):
+    """The README quotes how many checks this suite runs, and it went stale once.
+
+    It claimed 38 checks and 44 in the layout section while the suite ran 53, because the numbers
+    were maintained by hand and tests were added without them. A count nobody checks is a count
+    that drifts, so this checks it.
+    """
+
+    def test_the_readme_states_the_number_of_checks_this_suite_runs(self):
+        root = pathlib.Path(__file__).resolve().parent.parent
+        text = (root / "README.md").read_text()
+        source = pathlib.Path(__file__).resolve().read_text()
+        counted = len(re.findall(r"^\s+def test_", source, re.M))
+        stated = re.search(r"# (\d+) checks", text)
+        self.assertIsNotNone(stated, "the reproduce block does not state a count")
+        self.assertEqual(int(stated.group(1)), counted,
+                         "README says %s, this file defines %d" % (stated.group(1), counted))
+        layout = re.search(r"tests/\s+(\d+) unittest checks", text)
+        self.assertIsNotNone(layout, "the layout block does not state a count")
+        self.assertEqual(int(layout.group(1)), counted,
+                         "the layout block says %s, this file defines %d"
+                         % (layout.group(1), counted))
