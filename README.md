@@ -254,6 +254,36 @@ the trough drops 8.4 m instead, staying in the pipe, so the closure time that ke
 the pipe's rating is not necessarily the one that keeps the line intact.
 
 
+## What the unsteady term does, and what it does not
+
+The Limits say the friction factor is frozen at its steady value, so the decay the wave section shows
+is the decay a steady friction model gives. Brunone's unsteady friction is the obvious next step, and
+its local-acceleration half is a term in `dV/dt` that folds straight into the characteristic slope as
+`B' = B (1 + k)`. `unsteady_k` is that term, and this is what it does:
+
+```bash
+python3 -c "from fluidlab import hammer; print(hammer.unsteady_markdown(hammer.unsteady_sweep()))"
+```
+```
+| Brunone k | first peak rise | peak 2 / peak 1 | peak 3 / peak 2 |
+| ---: | ---: | ---: | ---: |
+| 0.00 | 455.8 m | 0.862 | 0.882 |
+| 0.01 | 460.0 m | 0.863 | 0.882 |
+| 0.02 | 464.1 m | 0.864 | 0.883 |
+| 0.05 | 476.6 m | 0.866 | 0.885 |
+```
+
+It raises every peak - 1.8% at k = 0.02, 4.6% at 0.05 - and leaves the decay ratio where it was,
+moving it the wrong way in the third figure. That is not an implementation slip: the
+local-acceleration term is reactive, so it acts as added inertia on the column and gives back the
+energy it stores. What actually damps a real line is the other half of Brunone's term, the convective
+part in `a dV/dx`, and Zielke's weighted history of the wall shear, and neither is here.
+
+So the knob is in and the honest reading is that it does not fix the decay, which is worth saying
+because the alternative is a coefficient that looks like unsteady friction and quietly raises the
+answer. The Limits entry now says that: what this repository lacks is the dissipative half of unsteady
+friction, not the word.
+
 ## What a parabola costs when the datasheet has a table
 
 The Limits have said since the first version that the pump curve is a parabola through three points,
@@ -411,9 +441,12 @@ pipe's flow is solved at each level and the level is integrated, so that model h
 no inertia in the column. The wave is solved separately, by characteristics, in `fluidlab/hammer.py`:
 a reservoir-pipe-valve line with the closure on the valve, which reproduces the Joukowsky peak
 (81.3 m against the 80.6 m bound), rings at 4L/a to the closed form, and gives the trough the bound
-cannot. What that solution does not have is unsteady friction (the Darcy-Weisbach factor is frozen at
-its steady value, so the decay it shows is the decay a steady friction model gives) and column
-separation: a trough below vapour pressure is reported and flagged, not modelled, so the -49.9 m in
+cannot. What that solution does not have is the dissipative half of unsteady friction - the Darcy-Weisbach
+factor is frozen at its steady value, so the decay it shows is the decay a steady friction model
+gives, and the section above measures what happens when Brunone's local-acceleration term is added:
+every peak rises by up to 4.6% and the decay ratio does not move, because that term is reactive and
+the damping lives in the convective part and in Zielke's wall-shear history, neither of which is here.
+It also has no column separation: a trough below vapour pressure is reported and flagged, not modelled, so the -49.9 m in
 the table above is a warning that the Joukowsky arithmetic has stopped applying, not a pressure a real
 pipe would hold. The pump curve's parabola and the missing fittings database are unchanged by any of
 this. Minor losses are whatever `K` you supply; there is no fittings

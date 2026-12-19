@@ -452,5 +452,37 @@ class PumpTableTest(unittest.TestCase):
         self.assertIn(bench.md_pump_table(bench.pump_table_case()), text)
 
 
+class TestUnsteadyFriction(unittest.TestCase):
+    """The local-acceleration term: what it raises, and the decay it leaves alone."""
+
+    def test_zero_k_is_the_quasi_steady_solution(self):
+        from fluidlab import hammer
+        a = hammer.run(120.0, 0.05, 0.008, 60.0, 1000.0, close_s=0.02)
+        b = hammer.run(120.0, 0.05, 0.008, 60.0, 1000.0, close_s=0.02, unsteady_k=0.0)
+        self.assertEqual(a["peak_rise_m"], b["peak_rise_m"])
+        self.assertEqual(a["min_head_m"], b["min_head_m"])
+
+    def test_the_local_acceleration_term_raises_the_peak(self):
+        from fluidlab import hammer
+        rows = hammer.unsteady_sweep()
+        peaks = [r["peak_rise_m"] for r in rows]
+        self.assertEqual(peaks, sorted(peaks), peaks)
+        self.assertGreater(peaks[-1], 1.02 * peaks[0])
+
+    def test_and_does_not_damp_the_decay(self):
+        """The finding: the ratio between successive peaks barely moves, and not downwards."""
+        from fluidlab import hammer
+        rows = hammer.unsteady_sweep()
+        ratios = [r["ratio_2_1"] for r in rows]
+        self.assertGreaterEqual(ratios[-1], ratios[0] - 1e-3, ratios)
+        self.assertLess(abs(ratios[-1] - ratios[0]), 0.01, ratios)
+
+    def test_the_readme_quotes_the_unsteady_table_it_measured(self):
+        from fluidlab import hammer
+        text = (pathlib.Path(__file__).resolve().parent.parent / "README.md").read_text()
+        self.assertIn(hammer.unsteady_markdown(hammer.unsteady_sweep()), text)
+        self.assertIn("dissipative half of unsteady friction", text)
+
+
 if __name__ == "__main__":
     unittest.main()

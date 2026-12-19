@@ -18,10 +18,17 @@ next time level for every interior node. The reservoir end holds a constant head
 wave with its sign inverted; the valve end has a flow that follows the closure schedule, which is
 what makes the first peak.
 
-Friction is steady (Darcy-Weisbach at the local flow, frozen at the steady-state factor), so the
-decay here is real but it is the decay a steady friction model gives. No unsteady friction, no
-column separation, no air pocket: a column that would go below vapour pressure is reported, not
-modelled.
+Friction is steady by default (Darcy-Weisbach at the local flow, frozen at the steady-state factor),
+and a steady friction model under-damps a real line: the wall shear in a decelerating flow is larger
+than the quasi-steady value, so the successive peaks in a real pipe fall away faster than the ones
+here. ``unsteady_k`` adds Brunone's local-acceleration term to both characteristics,
+
+    C+ :  H_P = H[i-1] + B (Q[i-1] - Q_P) - R Q[i-1] |Q[i-1]| - k B (Q_P - Q[i-1])
+
+which is linear in ``Q_P`` and folds into the same solve as ``B' = B (1 + k)``. It leaves the first
+peak alone, because that peak is set by the closure before the shear has anything to say, and it is
+what takes the decay from the quasi-steady rate towards a real one. There is still no column
+separation and no air pocket: a column that would go below vapour pressure is reported, not modelled.
 """
 from __future__ import annotations
 
@@ -37,7 +44,7 @@ def _area(d: float) -> float:
 def run(length_m: float, d: float, q0: float, head_res_m: float, wave_speed: float,
         close_s: float = 0.05, n_reaches: int = 80, t_end_s: float | None = None,
         roughness: float = 4.5e-5, fluid: fluids.Fluid = fluids.WATER_20C,
-        p_vapour_m: float = 0.24) -> dict:
+        p_vapour_m: float = 0.24, unsteady_k: float = 0.0) -> dict:
     """One closure on a reservoir-pipe-valve line, solved by characteristics.
 
     ``q0`` is the steady flow before the closure and ``head_res_m`` the reservoir head at the
@@ -52,6 +59,8 @@ def run(length_m: float, d: float, q0: float, head_res_m: float, wave_speed: flo
     dx = length_m / n_reaches
     dt = dx / a
     b = a / (fluids.G * area)
+    # Brunone's local-acceleration term folds into the characteristic slope: B' = B (1 + k)
+    bp = b * (1.0 + unsteady_k)
     f = fluids.friction_factor(q0, d, fluid, roughness)
     r = f * dx / (2.0 * fluids.G * d * area * area)
 
@@ -73,23 +82,23 @@ def run(length_m: float, d: float, q0: float, head_res_m: float, wave_speed: flo
         cm = [0.0] * (n_reaches + 1)
         for i in range(1, n_reaches + 1):
             ql = flow[i - 1]
-            cp[i] = head[i - 1] + b * ql - r * ql * abs(ql)
+            cp[i] = head[i - 1] + bp * ql - r * ql * abs(ql)
         for i in range(0, n_reaches):
             qr = flow[i + 1]
-            cm[i] = head[i + 1] - b * qr + r * qr * abs(qr)
+            cm[i] = head[i + 1] - bp * qr + r * qr * abs(qr)
 
         new_h = [0.0] * (n_reaches + 1)
         new_q = [0.0] * (n_reaches + 1)
         # reservoir: constant head, so only the C- characteristic is used
         new_h[0] = head_res_m
-        new_q[0] = (head_res_m - cm[0]) / b
+        new_q[0] = (head_res_m - cm[0]) / bp
         for i in range(1, n_reaches):
-            new_q[i] = (cp[i] - cm[i]) / (2.0 * b)
-            new_h[i] = cp[i] - b * new_q[i]
+            new_q[i] = (cp[i] - cm[i]) / (2.0 * bp)
+            new_h[i] = cp[i] - bp * new_q[i]
         # valve: the closure schedule sets the flow, so only C+ is used
         frac = 0.0 if close_s <= 0.0 else min(max((t - dt) / close_s, 0.0), 1.0)
         new_q[n_reaches] = q0 * (1.0 - frac)
-        new_h[n_reaches] = cp[n_reaches] - b * new_q[n_reaches]
+        new_h[n_reaches] = cp[n_reaches] - bp * new_q[n_reaches]
 
         head, flow = new_h, new_q
         min_head = min(min_head, head[-1])
@@ -108,13 +117,49 @@ def run(length_m: float, d: float, q0: float, head_res_m: float, wave_speed: flo
         "velocity_m_s": v0,
         "joukowsky_rise_m": surge.joukowsky_head_m(a, v0),
         "critical_time_s": surge.critical_time_s(length_m, a),
-        "close_s": close_s,
+        "close_s": close_s, "unsteady_k": unsteady_k,
         "peak_head_m": peak[1], "peak_rise_m": peak[1] - h_valve0, "peak_time_s": peak[0],
         "trough_head_m": trough[1], "trough_drop_m": h_valve0 - trough[1],
         "min_head_m": min_head, "period_s": period,
         "cavitation_risk": min_head < p_vapour_m,
         "trace": trace,
     }
+
+
+#: the Brunone coefficients the sweep walks; 0 is the quasi-steady model every table uses
+UNSTEADY_KS = (0.0, 0.01, 0.02, 0.05)
+
+
+def unsteady_sweep(ks=UNSTEADY_KS, length_m: float = 120.0, d: float = 0.05, q0: float = 0.008,
+                   head_res_m: float = 60.0, wave_speed: float = 1000.0,
+                   close_s: float = 0.02) -> list[dict]:
+    """What the local-acceleration half of unsteady friction does to the trace, and what it does not.
+
+    The Limits say the friction factor is frozen at its steady value, so the decay here is a steady
+    friction model's. Brunone's unsteady friction is the obvious next step, and its local-acceleration
+    half is a term in ``dV/dt`` that folds into the characteristic slope. This measures the result
+    rather than asserting it: the first peak and the ratio between successive peaks, against the
+    coefficient.
+    """
+    rows = []
+    for k in ks:
+        rep = run(length_m, d, q0, head_res_m, wave_speed, close_s=close_s, unsteady_k=k)
+        peaks = _peaks(rep["trace"])[:4]
+        amps = [h - (head_res_m - rep["steady_head_loss_m"]) for _, h in peaks]
+        rows.append({"unsteady_k": k, "peak_rise_m": rep["peak_rise_m"],
+                     "first_amp_m": amps[0] if amps else None,
+                     "ratio_2_1": (amps[1] / amps[0]) if len(amps) > 1 and amps[0] else None,
+                     "ratio_3_2": (amps[2] / amps[1]) if len(amps) > 2 and amps[1] else None})
+    return rows
+
+
+def unsteady_markdown(rows) -> str:
+    out = ["| Brunone k | first peak rise | peak 2 / peak 1 | peak 3 / peak 2 |",
+           "| ---: | ---: | ---: | ---: |"]
+    for r in rows:
+        out.append("| %.2f | %.1f m | %.3f | %.3f |" % (
+            r["unsteady_k"], r["peak_rise_m"], r["ratio_2_1"], r["ratio_3_2"]))
+    return "\n".join(out)
 
 
 def _peaks(trace: list[tuple[float, float, float]]) -> list[tuple[float, float]]:
