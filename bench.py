@@ -543,6 +543,57 @@ def surge_case() -> dict:
             "pvc_head_rise_m": pvc["head_rise_m"]}
 
 
+def pump_table_case() -> dict:
+    """What a parabola through three points costs when the real curve has a table's shape.
+
+    The Limits say the pump curve is a parabola through three points, not a manufacturer's table. A
+    real curve droops towards run-out more than a parabola does, so this builds one: the parabola plus
+    a ``k (q/q_bep)^4`` term, which leaves the low-flow end alone and bends the high-flow end down. The
+    shape is assumed, which is why ``k`` is swept instead of picked - the point is how far the
+    operating point moves, not what this particular curve says.
+
+    Each row fits the shipped parabola through three points of the table (shut-off, the best efficiency
+    flow, and 1.5 times it, which is what a datasheet gives you) and then solves the same system twice.
+    """
+    base = make_pump()
+    system = make_system()
+    rows = []
+    for k in (0.0, 0.02, 0.04, 0.08):
+        def real(q, k=k):
+            return base.h0 - base.a * q * q - k * base.h0 * (q / base.q_bep) ** 4
+
+        fractions = (0.0, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5)
+        flows = tuple(f * base.q_bep for f in fractions)
+        table = pump.TablePump(name="table", flows=flows, heads=tuple(real(q) for q in flows),
+                               q_bep=base.q_bep, eta_bep=base.eta_bep)
+        fitted = pump.parabola_through(table, name="fitted")
+        op_table = pump.operating_point(table, system)
+        op_fit = pump.operating_point(fitted, system)
+        rows.append({
+            "k": k,
+            "fit_error_at_bep_m": fitted.head(base.q_bep) - real(base.q_bep),
+            "q_table": op_table["q"], "q_fitted": op_fit["q"],
+            "q_error_pct": 100.0 * (op_fit["q"] - op_table["q"]) / op_table["q"],
+            "head_table": op_table["head"], "head_fitted": op_fit["head"],
+            "shaft_table": op_table["shaft_power"], "shaft_fitted": op_fit["shaft_power"],
+            "shaft_error_pct": 100.0 * (op_fit["shaft_power"] - op_table["shaft_power"])
+            / op_table["shaft_power"],
+        })
+    return {"rows": rows, "q_bep": base.q_bep, "label": base.name}
+
+
+def md_pump_table(pc: dict) -> str:
+    lines = ["| curve droop k | fit error at BEP | flow, table | flow, fitted parabola |"
+             " flow error | shaft power, table | shaft power error |",
+             "| ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
+    for r in pc["rows"]:
+        lines.append("| %.2f | %+.3f m | %.2f L/s | %.2f L/s | %+.2f%% | %.0f W | %+.2f%% |"
+                     % (r["k"], r["fit_error_at_bep_m"], 1000.0 * r["q_table"],
+                        1000.0 * r["q_fitted"], r["q_error_pct"], r["shaft_table"],
+                        r["shaft_error_pct"]))
+    return "\n".join(lines)
+
+
 def md_surge(sc: dict) -> str:
     lines = ["| Flow (L/s) | Velocity (m/s) | Wave speed (m/s) | Round trip (s) | Head rise (m) |"
              " Pressure rise (bar) |",
@@ -856,6 +907,7 @@ def main() -> None:
     pd = pdd_case()
     ks = k_sweep()
     hc = hammer_case()
+    pt = pump_table_case()
     checks = verification(fr, pc, nc, tc, hc)
     data = {"friction": fr, "sizing": sc, "pump": pc, "network": nc,
             "transient": {k: v for k, v in tc.items() if not k.endswith("trace")},
@@ -863,6 +915,7 @@ def main() -> None:
             "npsh": np_,
             "surge": sg,
             "hammer": {k: v for k, v in hc.items() if not k.endswith("trace")},
+            "pump_table": pt,
             "pdd": pd,
             "k_sweep": ks,
             "verification": checks}
@@ -884,6 +937,7 @@ def main() -> None:
     replace_block(readme, "npsh", md_npsh(np_))
     replace_block(readme, "surge", md_surge(sg))
     replace_block(readme, "hammer", md_hammer(hc))
+    replace_block(readme, "pump_table", md_pump_table(pt))
     replace_block(readme, "pdd", md_pdd(pd))
     replace_block(readme, "k_sweep", md_k_sweep(ks))
     replace_block(readme, "verification", md_verification(checks))

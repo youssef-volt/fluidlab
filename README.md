@@ -254,6 +254,46 @@ the trough drops 8.4 m instead, staying in the pipe, so the closure time that ke
 the pipe's rating is not necessarily the one that keeps the line intact.
 
 
+## What a parabola costs when the datasheet has a table
+
+The Limits have said since the first version that the pump curve is a parabola through three points,
+not a manufacturer's table. `TablePump` is the table: a handful of measured flows and heads,
+interpolated monotonically (Fritsch-Carlson), so it can be handed to `operating_point` wherever a
+`Pump` can. The question worth asking is what the parabola costs when the curve it is fitted to is not
+one.
+
+A real centrifugal curve droops towards run-out more than a parabola does. So build one: the parabola
+plus a `k (q/q_bep)^4` term, which leaves the low-flow end alone and bends the high-flow end down. The
+shape is assumed, which is why `k` is swept rather than picked - the answer that matters is how far the
+operating point moves, not what one particular curve says. Each row fits the shipped parabola through
+three points of the table (shut-off, the best efficiency flow, and 1.5 times it, which is what a
+datasheet gives you) and then solves the same system twice.
+
+```bash
+python3 -c "from fluidlab import bench; print(bench.md_pump_table(bench.pump_table_case()))"
+```
+
+<!-- pump_table:start -->
+| curve droop k | fit error at BEP | flow, table | flow, fitted parabola | flow error | shaft power, table | shaft power error |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0.00 | +0.000 m | 13.08 L/s | 13.08 L/s | +0.02% | 5814 W | +0.07% |
+| 0.02 | -1.125 m | 12.62 L/s | 12.44 L/s | -1.43% | 5229 W | -3.92% |
+| 0.04 | -2.250 m | 12.24 L/s | 11.88 L/s | -2.97% | 4812 W | -7.51% |
+| 0.08 | -4.500 m | 11.66 L/s | 10.95 L/s | -6.07% | 4253 W | -13.47% |
+<!-- pump_table:end -->
+
+The first row is the check on the machinery: with `k = 0` the table *is* the parabola, and the two
+solutions agree to 0.02% of flow, which is the interpolation error and nothing else. After that the
+gap opens with the droop. At a 4% droop the fitted parabola is 2.3 m low at the best efficiency point
+and puts the operating flow 3.0% below where the table does; at 8% it is 6.1% below on flow and 13.5%
+below on shaft power.
+
+Two things follow. A parabola fitted to three datasheet points is a good model of a curve that is
+nearly parabolic and a poor one of a curve that droops, and the direction of the error is the same
+either way: it under-reads the flow and under-reads the power, so a motor sized on the fit is sized
+small. And the size of the error is the reason `TablePump` exists at all - if the manufacturer gives
+you a table, there is no reason to fit anything to it.
+
 ## The network
 
 Six pipes, two loops, 10 L/s drawn across four nodes:
@@ -379,7 +419,9 @@ pipe would hold. The pump curve's parabola and the missing fittings database are
 this. Minor losses are whatever `K` you supply; there is no fittings
 database, and the section above prices that: on the pump case every fitting together is worth about 10%
 of the flow, so a K guessed to within a factor of two moves the answer by a few percent. The pump curve is a
-parabola through three points, not a manufacturer's table. The suction side has an NPSH check now
+parabola through three points, not a manufacturer's table; `TablePump` interpolates a table instead,
+and the section above prices the parabola: with a 4% droop at the best efficiency point the fit puts
+the operating flow 3.0% low and the shaft power 7.5% low, and at 8% of droop, 6.1% and 13.5%. The suction side has an NPSH check now
 (`fluidlab/npsh.py`, the section above): available NPSH from atmospheric and vapour pressure less the
 lift and the suction losses, required NPSH as a `k q^2` parabola through one rated point, and the flow
 where they meet. That is a margin, not a cavitation model - no head drop, no noise, no erosion, and

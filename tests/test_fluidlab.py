@@ -414,5 +414,43 @@ class WaterHammerTest(unittest.TestCase):
             self.assertIn(f"| {row['close_s']:.2f} | {row['peak_rise_m']:.1f} |", text)
 
 
+class PumpTableTest(unittest.TestCase):
+    """A datasheet table instead of a parabola, and what the parabola costs."""
+
+    def setUp(self):
+        self.base = bench.make_pump()
+        self.table = pump.table_from_pump(self.base)
+
+    def test_the_table_reproduces_its_own_points_exactly(self):
+        for q, h in zip(self.table.flows, self.table.heads):
+            self.assertAlmostEqual(self.table.head(q), h, places=12)
+
+    def test_the_interpolant_stays_monotone_between_the_points(self):
+        qs = [self.table.flows[0] + (self.table.flows[-1] - self.table.flows[0]) * i / 400.0
+              for i in range(401)]
+        heads = [self.table.head(q) for q in qs]
+        self.assertTrue(all(b <= a + 1e-12 for a, b in zip(heads, heads[1:])))
+
+    def test_a_table_of_the_parabola_solves_to_the_same_operating_point(self):
+        system = bench.make_system()
+        a = pump.operating_point(self.base, system)
+        b = pump.operating_point(self.table, system)
+        self.assertAlmostEqual(b["q"] / a["q"], 1.0, delta=2e-3)
+
+    def test_a_drooping_curve_moves_the_operating_point_and_the_fit_moves_it_wrong(self):
+        rows = bench.pump_table_case()["rows"]
+        self.assertEqual(len(rows), 4)
+        self.assertAlmostEqual(rows[0]["q_error_pct"], 0.0, delta=0.1)
+        # the fitted parabola under-reads flow and power once the curve droops
+        for r in rows[1:]:
+            self.assertLess(r["q_error_pct"], 0.0, r)
+            self.assertLess(r["shaft_error_pct"], 0.0, r)
+        self.assertLess(rows[-1]["q_error_pct"], rows[1]["q_error_pct"])
+
+    def test_the_readme_quotes_the_pump_table(self):
+        text = (pathlib.Path(__file__).resolve().parent.parent / "README.md").read_text()
+        self.assertIn(bench.md_pump_table(bench.pump_table_case()), text)
+
+
 if __name__ == "__main__":
     unittest.main()
