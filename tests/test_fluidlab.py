@@ -398,6 +398,31 @@ class WaterHammerTest(unittest.TestCase):
         self.assertGreater(slow["trough_head_m"], 0.0)
         self.assertFalse(slow["cavitation_risk"])
 
+    def test_the_vapour_limit_holds_the_trough_at_vapour_pressure(self):
+        limited = hammer.run(self.L, self.D, 5e-3, 30.0, self.a, close_s=0.02, n_reaches=80,
+                             vapour_limit=True)
+        # the unconstrained trough is a pressure no pipe holds; the limited one is vapour pressure
+        self.assertLess(limited["min_head_unlimited_m"], 0.0)
+        self.assertAlmostEqual(limited["min_head_m"], limited["p_vapour_m"], delta=1e-9)
+        self.assertTrue(limited["vapour_limited"])
+        # and the flag is about the water, so it still warns while the limit is holding the head up
+        self.assertTrue(limited["cavitation_risk"])
+
+    def test_the_vapour_limit_leaves_the_peak_alone(self):
+        free = hammer.run(self.L, self.D, 5e-3, 30.0, self.a, close_s=0.02, n_reaches=80)
+        limited = hammer.run(self.L, self.D, 5e-3, 30.0, self.a, close_s=0.02, n_reaches=80,
+                             vapour_limit=True)
+        # the peak is set before the trough, so a limit on the trough must not move it
+        self.assertAlmostEqual(limited["peak_rise_m"], free["peak_rise_m"], delta=1e-9)
+
+    def test_the_vapour_limit_does_nothing_to_a_closure_that_does_not_separate(self):
+        free = hammer.run(self.L, self.D, 5e-3, 30.0, self.a, close_s=0.5, n_reaches=80)
+        limited = hammer.run(self.L, self.D, 5e-3, 30.0, self.a, close_s=0.5, n_reaches=80,
+                             vapour_limit=True)
+        self.assertFalse(limited["vapour_limited"])
+        self.assertEqual(limited["vapour_limited_node_steps"], 0)
+        self.assertAlmostEqual(limited["trough_head_m"], free["trough_head_m"], delta=1e-9)
+
     def test_the_closure_rule_the_surge_section_uses_is_within_five_percent(self):
         rows = hammer.closure_sweep(self.L, self.D, 5e-3, 30.0, self.a)
         self.assertEqual(len(rows), 6)

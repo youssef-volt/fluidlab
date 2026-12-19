@@ -27,8 +27,17 @@ here. ``unsteady_k`` adds Brunone's local-acceleration term to both characterist
 
 which is linear in ``Q_P`` and folds into the same solve as ``B' = B (1 + k)``. It leaves the first
 peak alone, because that peak is set by the closure before the shear has anything to say, and it is
-what takes the decay from the quasi-steady rate towards a real one. There is still no column
-separation and no air pocket: a column that would go below vapour pressure is reported, not modelled.
+what takes the decay from the quasi-steady rate towards a real one.
+
+There is still no column separation and no air pocket. ``vapour_limit`` holds the head at vapour
+pressure where the unconstrained solution would go below it, which is what stops the reported trough
+being a pressure no pipe can hold, but it is a limit rather than a model: no cavity volume is
+tracked, nothing separates, no collapse shock comes back up the line, and the flow at a limited node
+keeps the value the unconstrained characteristics gave it, so head and flow there are not a solution
+of either characteristic. The reason a real cavity model does not open one on this mesh is in the
+README: on a fast closure the head crosses vapour pressure inside a single time step, by which point
+the flow at the node has already reversed, and a discrete cavity opens only while the pipe is still
+delivering water towards the closed valve.
 """
 from __future__ import annotations
 
@@ -44,13 +53,19 @@ def _area(d: float) -> float:
 def run(length_m: float, d: float, q0: float, head_res_m: float, wave_speed: float,
         close_s: float = 0.05, n_reaches: int = 80, t_end_s: float | None = None,
         roughness: float = 4.5e-5, fluid: fluids.Fluid = fluids.WATER_20C,
-        p_vapour_m: float = 0.24, unsteady_k: float = 0.0) -> dict:
+        p_vapour_m: float = 0.24, unsteady_k: float = 0.0,
+        vapour_limit: bool = False) -> dict:
     """One closure on a reservoir-pipe-valve line, solved by characteristics.
 
     ``q0`` is the steady flow before the closure and ``head_res_m`` the reservoir head at the
     upstream end. The valve's flow falls linearly to zero over ``close_s`` and stays there, so the
     line rings against the reservoir afterwards. The trace is the valve end, which is where the
     peak is.
+
+    ``vapour_limit`` stops the head going below ``p_vapour_m``: a node whose unconstrained head
+    would fall below it is held at vapour pressure instead. That is a limit on the reported
+    pressure, not a cavity model - see the module docstring. The report always carries the
+    unconstrained trough beside the limited one, so the two can be read against each other.
     """
     if n_reaches < 4:
         raise ValueError("need at least four reaches")
@@ -75,6 +90,7 @@ def run(length_m: float, d: float, q0: float, head_res_m: float, wave_speed: flo
     steps = int(math.ceil(t_end_s / dt))
     trace: list[tuple[float, float, float]] = [(0.0, head[-1], flow[-1])]
     min_head = head[-1]
+    limited_steps = 0
 
     for step in range(1, steps + 1):
         t = step * dt
@@ -95,10 +111,18 @@ def run(length_m: float, d: float, q0: float, head_res_m: float, wave_speed: flo
         for i in range(1, n_reaches):
             new_q[i] = (cp[i] - cm[i]) / (2.0 * bp)
             new_h[i] = cp[i] - bp * new_q[i]
+            if vapour_limit and new_h[i] < p_vapour_m:
+                # the head cannot go below vapour: hold the node there and leave the flow
+                # where the unconstrained characteristics put it
+                new_h[i] = p_vapour_m
+                limited_steps += 1
         # valve: the closure schedule sets the flow, so only C+ is used
         frac = 0.0 if close_s <= 0.0 else min(max((t - dt) / close_s, 0.0), 1.0)
         new_q[n_reaches] = q0 * (1.0 - frac)
         new_h[n_reaches] = cp[n_reaches] - bp * new_q[n_reaches]
+        if vapour_limit and new_h[n_reaches] < p_vapour_m:
+            new_h[n_reaches] = p_vapour_m
+            limited_steps += 1
 
         head, flow = new_h, new_q
         min_head = min(min_head, head[-1])
@@ -111,7 +135,7 @@ def run(length_m: float, d: float, q0: float, head_res_m: float, wave_speed: flo
     if len(peaks) >= 2:
         period = peaks[-1][0] - peaks[0][0]
         period = period / (len(peaks) - 1)
-    return {
+    report = {
         "wave_speed_m_s": a, "dx_m": dx, "dt_s": dt, "reaches": n_reaches,
         "friction_factor": f, "steady_head_loss_m": h_f,
         "velocity_m_s": v0,
@@ -121,9 +145,25 @@ def run(length_m: float, d: float, q0: float, head_res_m: float, wave_speed: flo
         "peak_head_m": peak[1], "peak_rise_m": peak[1] - h_valve0, "peak_time_s": peak[0],
         "trough_head_m": trough[1], "trough_drop_m": h_valve0 - trough[1],
         "min_head_m": min_head, "period_s": period,
-        "cavitation_risk": min_head < p_vapour_m,
+        "vapour_limit": vapour_limit, "p_vapour_m": p_vapour_m,
+        "vapour_limited_node_steps": limited_steps,
         "trace": trace,
     }
+    if vapour_limit:
+        free = run(length_m, d, q0, head_res_m, wave_speed, close_s=close_s,
+                   n_reaches=n_reaches, t_end_s=t_end_s, roughness=roughness, fluid=fluid,
+                   p_vapour_m=p_vapour_m, unsteady_k=unsteady_k, vapour_limit=False)
+        report["min_head_unlimited_m"] = free["min_head_m"]
+        report["trough_unlimited_drop_m"] = free["trough_drop_m"]
+        report["vapour_limited"] = free["min_head_m"] < p_vapour_m
+    else:
+        report["min_head_unlimited_m"] = min_head
+        report["trough_unlimited_drop_m"] = report["trough_drop_m"]
+        report["vapour_limited"] = False
+    # the flag is about the water, not about the run: it is set from the unconstrained solution,
+    # so it still warns when the limit is what is holding the head up
+    report["cavitation_risk"] = report["min_head_unlimited_m"] < p_vapour_m
+    return report
 
 
 #: the Brunone coefficients the sweep walks; 0 is the quasi-steady model every table uses
@@ -188,11 +228,16 @@ def closure_sweep(length_m: float, d: float, q0: float, head_res_m: float,
         rep = run(length_m, d, q0, head_res_m, wave_speed, close_s=close_s,
                   n_reaches=n_reaches, roughness=roughness, fluid=fluid)
         rule = full * (1.0 if close_s <= critical else critical / close_s)
+        limited = run(length_m, d, q0, head_res_m, wave_speed, close_s=close_s,
+                      n_reaches=n_reaches, roughness=roughness, fluid=fluid,
+                      vapour_limit=True)
         rows.append({
             "close_s": close_s, "peak_rise_m": rep["peak_rise_m"],
             "joukowsky_rise_m": full, "rule_rise_m": rule,
             "rule_error_pct": 100.0 * (rule - rep["peak_rise_m"]) / rep["peak_rise_m"],
             "trough_drop_m": rep["trough_drop_m"], "period_s": rep["period_s"],
             "cavitation_risk": rep["cavitation_risk"], "fast": close_s <= critical,
+            "trough_limited_m": limited["min_head_m"],
+            "vapour_limited": limited["vapour_limited"],
         })
     return rows

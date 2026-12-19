@@ -512,7 +512,9 @@
         "trough_drop_m": 79.20017846231042,
         "period_s": 0.5539434511278583,
         "cavitation_risk": true,
-        "fast": true
+        "fast": true,
+        "trough_limited_m": 0.24,
+        "vapour_limited": true
       },
       {
         "close_s": 0.05,
@@ -523,7 +525,9 @@
         "trough_drop_m": 79.19939504882254,
         "period_s": 0.5539434511278583,
         "cavitation_risk": true,
-        "fast": true
+        "fast": true,
+        "trough_limited_m": 0.24,
+        "vapour_limited": true
       },
       {
         "close_s": 0.2,
@@ -534,7 +538,9 @@
         "trough_drop_m": 79.19500682297813,
         "period_s": 0.5539434511278583,
         "cavitation_risk": true,
-        "fast": true
+        "fast": true,
+        "trough_limited_m": 0.24,
+        "vapour_limited": true
       },
       {
         "close_s": 0.5,
@@ -545,7 +551,9 @@
         "trough_drop_m": 8.355790206424825,
         "period_s": 0.66473214135343,
         "cavitation_risk": false,
-        "fast": false
+        "fast": false,
+        "trough_limited_m": 20.92793064556896,
+        "vapour_limited": false
       },
       {
         "close_s": 1.0,
@@ -556,7 +564,9 @@
         "trough_drop_m": 8.171645216023634,
         "period_s": 0.6379005054394243,
         "cavitation_risk": false,
-        "fast": false
+        "fast": false,
+        "trough_limited_m": 21.11207563597015,
+        "vapour_limited": false
       },
       {
         "close_s": 2.0,
@@ -567,7 +577,9 @@
         "trough_drop_m": 7.823470816759972,
         "period_s": 0.5640413786223765,
         "cavitation_risk": false,
-        "fast": false
+        "fast": false,
+        "trough_limited_m": 21.460250035233813,
+        "vapour_limited": false
       }
     ],
     "peak_rise_m": 81.32021040446162,

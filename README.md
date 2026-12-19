@@ -13,7 +13,7 @@ Requires Python 3.10 or later.
 ```sh
 python -m pip install -r requirements.txt
 python bench.py                                  # figures, tables, docs/index.html
-python -m unittest discover -s tests -v          # 54 checks
+python -m unittest discover -s tests -v          # 57 checks
 ```
 
 The check that these are the numbers the current code produces: clone the repository, run the
@@ -227,14 +227,14 @@ reaches of 2.25 m, stepped at dx/a = 1.7 ms, the reservoir holding a constant he
 wave with its sign inverted, and the valve's flow following the closure schedule.
 
 <!-- hammer:start -->
-| Closure (s) | Peak rise (m) | Joukowsky bound (m) | The rule (m) | Rule error | Trough drop (m) | Below vapour |
-| ---: | ---: | ---: | ---: | ---: | ---: | :---: |
-| 0.02 | 81.3 | 80.6 | 80.6 | -0.9% | 79.2 | yes |
-| 0.05 | 81.3 | 80.6 | 80.6 | -0.8% | 79.2 | yes |
-| 0.20 | 81.2 | 80.6 | 80.6 | -0.7% | 79.2 | yes |
-| 0.50 | 45.0 | 80.6 | 44.7 | -0.7% | 8.4 | no |
-| 1.00 | 22.7 | 80.6 | 22.3 | -1.6% | 8.2 | no |
-| 2.00 | 11.5 | 80.6 | 11.2 | -3.2% | 7.8 | no |
+| Closure (s) | Peak rise (m) | Joukowsky bound (m) | The rule (m) | Rule error | Trough drop (m) | Trough with the vapour limit (m) | Below vapour |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | :---: |
+| 0.02 | 81.3 | 80.6 | 80.6 | -0.9% | 79.2 | 0.24 | yes |
+| 0.05 | 81.3 | 80.6 | 80.6 | -0.8% | 79.2 | 0.24 | yes |
+| 0.20 | 81.2 | 80.6 | 80.6 | -0.7% | 79.2 | 0.24 | yes |
+| 0.50 | 45.0 | 80.6 | 44.7 | -0.7% | 8.4 | 20.93 | no |
+| 1.00 | 22.7 | 80.6 | 22.3 | -1.6% | 8.2 | 21.11 | no |
+| 2.00 | 11.5 | 80.6 | 11.2 | -3.2% | 7.8 | 21.46 | no |
 <!-- hammer:end -->
 
 Three numbers come out of it. The **first peak agrees with the bound**: a 0.02 s closure puts
@@ -252,10 +252,18 @@ it is still what the surge section prints.
 What the bound cannot give is the trough. The reflected wave arrives at the valve with the sign
 inverted, and on a 0.02 s closure it takes the valve head from 29.3 m to **-49.9 m**: far below vapour
 pressure, which is where a real column separates and the Joukowsky arithmetic stops being the answer.
-The model has no column separation and does not pretend to - it reports the trough, and the flag in
-the last column says the number is a warning and not a pressure. Close the same valve over 0.5 s and
-the trough drops 8.4 m instead, staying in the pipe, so the closure time that keeps the peak inside
-the pipe's rating is not necessarily the one that keeps the line intact.
+That is the unconstrained solution, and the sixth column reports the same run with `vapour_limit=True`,
+which holds the head at vapour pressure wherever the unconstrained one would go below it: the trough
+becomes 0.24 m instead of -49.9 m, and the peak does not move, because the peak is set before the
+trough. It is a limit and not a cavity model - no cavity volume is tracked, nothing separates, no
+collapse shock comes back up the line - and the flag in the last column still says the water is
+separating, because the flag is set from the unconstrained solution rather than from what the limit
+let through. A cavity model would not open one on this mesh either: the head crosses vapour pressure
+inside a single 1.4 ms step, and by the time the discrete solve sees it the flow at that node has
+already reversed, so there is no step in which the pipe is still delivering water towards the closed
+valve. Close the same valve over 0.5 s and the trough drops 8.4 m instead, staying in the pipe, so the
+closure time that keeps the peak inside the pipe's rating is not necessarily the one that keeps the
+line intact.
 
 
 ## What the unsteady term does, and what it does not
@@ -450,9 +458,15 @@ factor is frozen at its steady value, so the decay it shows is the decay a stead
 gives, and the section above measures what happens when Brunone's local-acceleration term is added:
 every peak rises by up to 4.6% and the decay ratio does not move, because that term is reactive and
 the damping lives in the convective part and in Zielke's wall-shear history, neither of which is here.
-It also has no column separation: a trough below vapour pressure is reported and flagged, not modelled, so the -49.9 m in
-the table above is a warning that the Joukowsky arithmetic has stopped applying, not a pressure a real
-pipe would hold. The pump curve's parabola and the missing fittings database are unchanged by any of
+It also has no column separation. What it has is a vapour-pressure limit (`vapour_limit=True`, the
+sixth column of the table above): the head is held at vapour pressure wherever the unconstrained
+solution would go below it, which turns the -49.9 m trough into 0.24 m without moving the peak. That
+is a limit on the reported pressure, not a model of what separates - no cavity volume, no collapse
+shock, and the flow at a limited node keeps the value the unconstrained characteristics gave it, so
+head and flow there solve neither characteristic. A discrete cavity model would not open one on this
+mesh in any case: on a fast closure the head crosses vapour pressure inside a single time step, by
+which point the flow at that node has reversed, so there is no step in which the pipe is still
+delivering water towards the closed valve. That is why what is here is the limit and not the model. The pump curve's parabola and the missing fittings database are unchanged by any of
 this. Minor losses are whatever `K` you supply; there is no fittings
 database, and the section above prices that: on the pump case every fitting together is worth about 10%
 of the flow, so a K guessed to within a factor of two moves the answer by a few percent. The pump curve is a
@@ -475,7 +489,7 @@ depends on how disturbed the flow is and neither model contains that.
 
 ```text
 fluidlab/        the four modules
-tests/           54 unittest checks
+tests/           57 unittest checks
 bench.py         every number, figure and table in this README
 figures/         regenerated by bench.py
 results/         bench.json, regenerated by bench.py
