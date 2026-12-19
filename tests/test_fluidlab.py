@@ -13,7 +13,7 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import bench
-from fluidlab import fluids, hammer, network, npsh, pump, surge, transient
+from fluidlab import fluids, hammer, network, npsh, pump, surge, transient, water
 from fluidlab.fluids import G, WATER_20C
 
 
@@ -536,3 +536,44 @@ class TestTheStatedCounts(unittest.TestCase):
         self.assertEqual(int(layout.group(1)), counted,
                          "the layout block says %s, this file defines %d"
                          % (layout.group(1), counted))
+
+
+class TestWater(unittest.TestCase):
+    """The property table, and what the constant-temperature numbers in the README cost."""
+
+    def test_the_published_20_c_row_is_the_fluid_the_package_carries(self):
+        w = water.water(20.0)
+        self.assertAlmostEqual(w.rho, WATER_20C.rho, delta=0.002 * WATER_20C.rho)
+        self.assertAlmostEqual(w.mu, WATER_20C.mu, delta=0.01 * WATER_20C.mu)
+
+    def test_interpolation_is_linear_between_tabulated_rows(self):
+        mid = water.water(25.0)
+        lo, hi = water.water(20.0), water.water(30.0)
+        self.assertAlmostEqual(mid.mu, 0.5 * (lo.mu + hi.mu), places=12)
+        self.assertAlmostEqual(mid.rho, 0.5 * (lo.rho + hi.rho), places=9)
+
+    def test_outside_the_table_is_refused_rather_than_extrapolated(self):
+        for t in (-1.0, 101.0, 150.0):
+            with self.assertRaises(ValueError):
+                water.water(t)
+
+    def test_hot_water_costs_friction_and_a_third_of_the_suction_capacity(self):
+        rows = bench.temperature_case()["rows"]
+        # viscosity falls with temperature, so the friction factor does too, monotonically
+        self.assertEqual([r["temp_c"] for r in rows], [5.0, 20.0, 40.0, 60.0, 80.0])
+        for a, b in zip(rows, rows[1:]):
+            self.assertLess(b["f"], a["f"])
+        # the suction capacity is not monotone: from 5 C to 40 C the falling friction pays for the
+        # rising vapour pressure almost exactly, and above that the vapour pressure wins
+        self.assertAlmostEqual(rows[0]["cavitation_lps"], rows[1]["cavitation_lps"], places=2)
+        # the friction head moves by a few percent across the range, the suction capacity by a third
+        self.assertLess(abs(rows[-1]["head_vs_20"] - 1.0), 0.10)
+        self.assertLess(rows[-1]["cavitation_lps"], 0.75 * rows[0]["cavitation_lps"])
+        # and the 20 C row is the NPSH section's own number, to the centimetre
+        twenty = next(r for r in rows if r["temp_c"] == 20.0)
+        self.assertAlmostEqual(twenty["npsh_available_m"], -0.56, places=2)
+
+    def test_the_readme_quotes_the_whole_temperature_table(self):
+        text = (pathlib.Path(__file__).resolve().parent.parent / "README.md").read_text()
+        for line in bench.md_temperature(bench.temperature_case()).splitlines():
+            self.assertIn(line, text)

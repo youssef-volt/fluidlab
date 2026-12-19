@@ -19,7 +19,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
-from fluidlab import fluids, hammer, npsh, network, pump, surge, transient
+from fluidlab import fluids, hammer, npsh, network, pump, surge, transient, water
 from fluidlab.fluids import G, WATER_20C
 
 ROOT = pathlib.Path(__file__).resolve().parent
@@ -173,6 +173,54 @@ def md_k_sweep(rep: dict) -> str:
     for r in rep["rows"]:
         lines.append("| %.0f | %.2f | %.1f | %.3f |" % (
             r["k_minor"], r["q_lps"], r["head_m"], r["flow_vs_k8"]))
+    return "\n".join(lines)
+
+
+#: water temperatures the constant-property numbers are priced at, C
+TEMPERATURES = (5.0, 20.0, 40.0, 60.0, 80.0)
+
+
+def temperature_case(temps=TEMPERATURES) -> dict:
+    """What holding the properties at 20 C costs, on the pipe and on the suction side.
+
+    Viscosity halves from 20 C to 60 C, so the friction factor falls; density falls by 1.5%, so the
+    velocity in a fixed pipe rises; and the vapour pressure rises by a factor of twenty, which is the
+    one a suction line notices. The DN50 line is the friction section's, and the suction line is the
+    NPSH section's at its rated 2 L/s.
+    """
+    rows = []
+    for t in temps:
+        fl = water.water(t)
+        q, d = 5e-3, DN[50]
+        v = fluids.velocity(q, d)
+        re = fluids.reynolds(q, d, fl)
+        f = fluids.friction_factor(q, d, fl, EPS)
+        h = fluids.head_loss(q, d, 100.0, fl, EPS)["h_total"]
+        op = pump.operating_point(make_pump(), pump.PipeSystem(
+            h_static=12.0, length=180.0, d=DN[80], roughness=EPS, k_minor=8.0, fluid=fl))
+        npsh_a = npsh.npsh_available_m(2e-3, DN[20], 3.0, fl, suction_lift_m=2.0,
+                                       roughness=EPS, k_minor=1.5, temp_c=t)
+        cav = npsh.cavitation_flow(2.0e-3, 2.0, DN[20], 3.0, fl, suction_lift_m=2.0,
+                                   roughness=EPS, k_minor=1.5, temp_c=t)
+        rows.append({"temp_c": t, "rho": fl.rho, "mu": fl.mu, "velocity": v, "re": re,
+                     "f": f, "head_per_100m": h, "pump_q_lps": op["q"] * 1e3,
+                     "pump_head_m": op["head"], "npsh_available_m": npsh_a,
+                     "cavitation_lps": (cav or 0.0) * 1e3,
+                     "p_vapour_pa": npsh.vapour_pressure_pa(t)})
+    base = next(r for r in rows if abs(r["temp_c"] - 20.0) < 1e-9)
+    for r in rows:
+        r["head_vs_20"] = r["head_per_100m"] / base["head_per_100m"]
+        r["npsh_vs_20"] = r["npsh_available_m"] / base["npsh_available_m"]
+    return {"rows": rows}
+
+
+def md_temperature(rep: dict) -> str:
+    lines = ["| Water (C) | Density (kg/m3) | Viscosity (mPa s) | Reynolds | f | Friction head per 100 m (m) | Against 20 C | Pump flow (L/s) | Suction line cavitates at (L/s) |",
+             "| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
+    for r in rep["rows"]:
+        lines.append("| %.0f | %.1f | %.4f | %.0f | %.5f | %.2f | %.3f | %.2f | %.2f |" % (
+            r["temp_c"], r["rho"], r["mu"] * 1e3, r["re"], r["f"], r["head_per_100m"],
+            r["head_vs_20"], r["pump_q_lps"], r["cavitation_lps"]))
     return "\n".join(lines)
 
 
@@ -346,7 +394,9 @@ def verification(fr: dict, pc: dict, nc: dict, tc: dict, hc: dict) -> list:
          "how": "the same closure on two grids; dx = L/n and dt = dx/a"},
         {"check": "laminar drain against h = h0 exp(-t/tau)",
          "measured": abs(tc["drain_end"]["rel_error"]) * 100.0, "unit": "%",
-         "how": "tau from Hagen-Poiseuille, 3000 s of drain at dt = 5 s"},
+         "how": "tau from Hagen-Poiseuille, 3000 s of drain at dt = 5 s"},        {"check": "water table at 20 C against the shipped WATER_20C",
+         "measured": abs(100.0 * (water.water(20.0).mu / WATER_20C.mu - 1.0)), "unit": "%",
+         "how": "published 20 C viscosity row against the constant the package carries"},
     ]
 
 
@@ -909,6 +959,7 @@ def main() -> None:
     ks = k_sweep()
     hc = hammer_case()
     pt = pump_table_case()
+    tm = temperature_case()
     checks = verification(fr, pc, nc, tc, hc)
     data = {"friction": fr, "sizing": sc, "pump": pc, "network": nc,
             "transient": {k: v for k, v in tc.items() if not k.endswith("trace")},
@@ -919,6 +970,7 @@ def main() -> None:
             "pump_table": pt,
             "pdd": pd,
             "k_sweep": ks,
+            "temperature": tm,
             "verification": checks}
     (RES / "bench.json").write_text(json.dumps(data, indent=2))
 
@@ -941,6 +993,7 @@ def main() -> None:
     replace_block(readme, "pump_table", md_pump_table(pt))
     replace_block(readme, "pdd", md_pdd(pd))
     replace_block(readme, "k_sweep", md_k_sweep(ks))
+    replace_block(readme, "temperature", md_temperature(tm))
     replace_block(readme, "verification", md_verification(checks))
     write_docs(data)
 

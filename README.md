@@ -13,7 +13,7 @@ Requires Python 3.10 or later.
 ```sh
 python -m pip install -r requirements.txt
 python bench.py                                  # figures, tables, docs/index.html
-python -m unittest discover -s tests -v          # 57 checks
+python -m unittest discover -s tests -v          # 62 checks
 ```
 
 The check that these are the numbers the current code produces: clone the repository, run the
@@ -138,6 +138,37 @@ pump, is the constraint, and a line sized for a sensible velocity clears this by
 What this does not do is model cavitation itself. The margin going negative says cavitation starts;
 it says nothing about the head drop, the noise, the erosion or the damage curve, and the pump's NPSH
 requirement is an assumed parabola through one point rather than a measured curve.
+
+## What a constant temperature costs
+
+Every number above carries water at 20 C, and the Limits never said so. That is an assumption with a
+price, and it points two ways: viscosity halves between 20 C and 60 C, so Reynolds number doubles and
+the friction factor falls, while the vapour pressure rises twentyfold, which is what a suction line
+feels. The properties come from a published table (`fluidlab/water.py`, 0 to 100 C, density and
+viscosity from the CRC Handbook's water tables as Wikipedia's water data page gives them), and
+`water(t)` hands back a `Fluid` the rest of the package already accepts.
+
+The friction section's DN50 line at 5 L/s, and the NPSH section's suction line at its rated 2 L/s:
+
+<!-- temperature:start -->
+| Water (C) | Density (kg/m3) | Viscosity (mPa s) | Reynolds | f | Friction head per 100 m (m) | Against 20 C | Pump flow (L/s) | Suction line cavitates at (L/s) |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 5 | 999.8 | 1.5499 | 78220 | 0.02228 | 11.54 | 1.046 | 12.96 | 1.74 |
+| 20 | 998.2 | 1.0050 | 120441 | 0.02129 | 11.03 | 1.000 | 13.08 | 1.74 |
+| 40 | 992.2 | 0.6560 | 183409 | 0.02058 | 10.66 | 0.967 | 13.18 | 1.70 |
+| 60 | 983.2 | 0.4688 | 254319 | 0.02016 | 10.45 | 0.947 | 13.23 | 1.56 |
+| 80 | 971.8 | 0.3635 | 324185 | 0.01992 | 10.32 | 0.935 | 13.26 | 1.17 |
+<!-- temperature:end -->
+
+The pressure side is a small error: from 20 C to 80 C the friction head falls 6.5% and the pump's
+operating flow rises 1.4%, and cold water costs 4.6% more head than the 20 C number at 5 C. A design
+done at 20 C is therefore slightly conservative for a hot line and slightly optimistic for a cold one,
+and both are inside the uncertainty of a roughness nobody measures.
+
+The suction side is not small. The line that cavitates at 1.74 L/s at 20 C cavitates at 1.17 L/s at
+80 C - a third of its capacity gone - because the vapour pressure it has to beat rises from 2.3 kPa to
+48 kPa while the losses it fights fall. A cold-water check on a hot-water pump is the wrong check, and
+that is the kind of error a constant-property model hides.
 
 ## What a missing fittings database is worth
 
@@ -409,6 +440,7 @@ below if you want it again.
 | first peak against Joukowsky a dv/g | 0.861 | % | method of characteristics, 80 reaches, against the closed form |
 | first peak, 20 reaches against 200 | 0.0172 | m | the same closure on two grids; dx = L/n and dt = dx/a |
 | laminar drain against h = h0 exp(-t/tau) | 1.604e-09 | % | tau from Hagen-Poiseuille, 3000 s of drain at dt = 5 s |
+| water table at 20 C against the shipped WATER_20C | 0.2994 | % | published 20 C viscosity row against the constant the package carries |
 <!-- verification:end -->
 
 ## Where the switch is a step
@@ -479,7 +511,13 @@ where they meet. That is a margin, not a cavitation model - no head drop, no noi
 the requirement is assumed rather than measured. The network solver assumes one fixed-head source. Demands can be fixed or
 pressure-dependent: `solve_pdd` iterates an emitter's `k sqrt(h)` against the heads the network
 produces, and the section above measures what it costs to ignore - on one emitter rated 3 L/s at 10 m
-the fixed-demand model is 9% low at a 15 m source and 24% high at an 8 m one. The laminar-turbulent switch is a step at
+the fixed-demand model is 9% low at a 15 m source and 24% high at an 8 m one. Properties are those of water at 20 C unless the caller passes another `Fluid`: `fluidlab/water.py`
+carries the published density and viscosity table from 0 to 100 C and `water(t)` returns that
+fluid, and the section above prices what holding them at 20 C costs - 6.5% of friction head and
+1.4% of pump flow across 20 to 80 C, but a third of a suction line's capacity, because the vapour
+pressure rises twentyfold while the viscosity falls by half. Nothing here models dissolved gas,
+boiling, or a temperature that varies along the pipe: one temperature per solve, applied to every
+node. The laminar-turbulent switch is a step at
 Re = 2300 by default, which is worth a 76% jump in friction factor on a DN20 pipe (measured in the
 transition section above); `transition="smooth"` blends the two laws across 2300 to 4000 in log
 Reynolds, and that blend is continuous but no more physical than the step, because a real transition
@@ -489,7 +527,7 @@ depends on how disturbed the flow is and neither model contains that.
 
 ```text
 fluidlab/        the four modules
-tests/           57 unittest checks
+tests/           62 unittest checks
 bench.py         every number, figure and table in this README
 figures/         regenerated by bench.py
 results/         bench.json, regenerated by bench.py
