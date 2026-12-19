@@ -16,6 +16,10 @@ python bench.py                                  # figures, tables, docs/index.h
 python -m unittest discover -s tests -v          # 53 checks
 ```
 
+The check that these are the numbers the current code produces: clone the repository, run the
+generator above, and require `git status` empty. Nothing here is cached, so that re-simulates
+every number rather than replaying a saved file.
+
 `bench.py` writes `results/bench.json`, the four figures in `figures/`, and the page in `docs/`.
 No data download, no hardware, no external service.
 
