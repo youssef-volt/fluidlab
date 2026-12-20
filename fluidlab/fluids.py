@@ -77,7 +77,7 @@ def colebrook_residual(rel_roughness: float, re: float, f: float) -> float:
 
 
 def friction_factor(q: float, d: float, fluid: Fluid, roughness: float,
-                    transition: str = "step") -> float:
+                    transition: str = "step", laminar_limit: float | None = None) -> float:
     """Laminar below Re = 2300, Colebrook above it.
 
     ``transition="step"`` is the shipped model: the law changes at 2300 and nothing is interpolated,
@@ -85,25 +85,31 @@ def friction_factor(q: float, d: float, fluid: Fluid, roughness: float,
     ``transition="smooth"`` blends the two laws across 2300 to 4000 in log Reynolds, which is not a
     transition model either - a real transition depends on disturbance, not on Reynolds alone - but
     it is continuous, and the section says what that is worth.
+
+    ``laminar_limit`` moves the switch. It is the Reynolds number the law changes at, and the
+    section on where the switch sits prices it: a real transition depends on how disturbed the flow
+    is, which nothing here knows, so the position is a modelling choice and not a measurement.
     """
+    limit = LAMINAR_LIMIT if laminar_limit is None else float(laminar_limit)
     re = reynolds(q, d, fluid)
     if re < 1e-9:
         return 0.0
-    if re < LAMINAR_LIMIT:
+    if re < limit:
         return 64.0 / re
     if transition == "smooth" and re < TURBULENT_LIMIT:
-        lam = 64.0 / LAMINAR_LIMIT
+        lam = 64.0 / limit
         tur = colebrook(roughness / d, TURBULENT_LIMIT)
-        x = (math.log(re) - math.log(LAMINAR_LIMIT)) / (math.log(TURBULENT_LIMIT)
-                                                        - math.log(LAMINAR_LIMIT))
+        x = (math.log(re) - math.log(limit)) / (math.log(TURBULENT_LIMIT)
+                                                 - math.log(limit))
         return lam + x * (tur - lam)
     return colebrook(roughness / d, re)
 
 
 def head_loss(q: float, d: float, length: float, fluid: Fluid = WATER_20C,
-              roughness: float = 4.5e-5, k_minor: float = 0.0) -> dict:
+              roughness: float = 4.5e-5, k_minor: float = 0.0,
+              transition: str = "step", laminar_limit: float | None = None) -> dict:
     """Head loss over `length` metres of pipe carrying q, plus fittings."""
-    f = friction_factor(q, d, fluid, roughness)
+    f = friction_factor(q, d, fluid, roughness, transition, laminar_limit)
     v = abs(velocity(q, d))
     dynamic = v * v / (2.0 * G)
     h_friction = f * (length / d) * dynamic
@@ -149,3 +155,31 @@ def diameter_for_gradient(q: float, gradient: float, fluid: Fluid = WATER_20C,
         if b - a < tol:
             break
     return math.exp(0.5 * (a + b))
+
+
+def fixed_head_flow(head_m: float, d: float, length_m: float, fluid: Fluid = WATER_20C,
+                    roughness: float = 4.5e-5, k_minor: float = 0.0,
+                    transition: str = "step", laminar_limit: float | None = None,
+                    iterations: int = 200) -> dict:
+    """The flow a line passes for a fixed head, solving ``H = (f L/d + K) v^2 / 2g``.
+
+    A reservoir feeding a pipe that discharges to atmosphere: the head is what is left after the
+    static lift, and the flow is what the friction law says carries it. The solve is a bisection on
+    the head, which needs no derivative and cannot wander across the step in ``f`` - that step is
+    the point of the section that uses this, and a Newton step taken across it converges to
+    whichever side it happens to land on.
+    """
+    lo, hi = 1e-9, 10.0
+    for _ in range(iterations):
+        mid = 0.5 * (lo + hi)
+        h = head_loss(mid, d, length_m, fluid, roughness, k_minor, transition, laminar_limit)
+        if h["h_total"] < head_m:
+            lo = mid
+        else:
+            hi = mid
+    q = 0.5 * (lo + hi)
+    out = head_loss(q, d, length_m, fluid, roughness, k_minor, transition, laminar_limit)
+    out["head_m"] = head_m
+    out["laminar_limit"] = LAMINAR_LIMIT if laminar_limit is None else float(laminar_limit)
+    out["regime"] = ("laminar" if out["reynolds"] < out["laminar_limit"] else "turbulent")
+    return out

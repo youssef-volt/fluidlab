@@ -716,6 +716,67 @@ def md_transition(tc: dict) -> str:
     return "\n".join(lines)
 
 
+#: the Reynolds numbers the laminar-turbulent switch is placed at in the placement case. 2300 is the
+#: shipped one; the others are inside the band a real transition wanders over.
+SWITCH_PLACEMENTS = (1500.0, 1800.0, 2000.0, 2300.0, 3000.0, 4000.0)
+
+
+def placement_case() -> dict:
+    """Where the laminar-turbulent switch sits, priced on a line whose head falls inside the step.
+
+    The Limits say the switch is a step at Re = 2300 and that the blend is "no more physical than the
+    step, because a real transition depends on how disturbed the flow is and neither model contains
+    that". What neither section asks is what the position of the switch is worth. On a fixed-head
+    line it decides the answer outright: at a head that sits inside the jump the step makes in the
+    loss, one placement puts the line laminar and another puts it turbulent, and the flow differs by
+    half. The second head is the control - far above the band, where every placement must agree.
+    """
+    d = DN[20]
+    length = 30.0
+    rows = []
+    for head in (0.030, 0.150):
+        for limit in SWITCH_PLACEMENTS:
+            r = fluids.fixed_head_flow(head, d, length, WATER_20C, EPS, 0.0,
+                                       laminar_limit=limit)
+            rows.append({"head_m": head, "switch_re": limit, "q_lps": r["q"] * 1e3,
+                         "reynolds": r["reynolds"], "regime": r["regime"],
+                         "model": "step"})
+        smooth = fluids.fixed_head_flow(head, d, length, WATER_20C, EPS, 0.0,
+                                        transition="smooth")
+        rows.append({"head_m": head, "switch_re": fluids.LAMINAR_LIMIT,
+                     "q_lps": smooth["q"] * 1e3, "reynolds": smooth["reynolds"],
+                     "regime": smooth["regime"], "model": "blended"})
+    spread = {}
+    for head in (0.030, 0.150):
+        step_rows = [r for r in rows if r["head_m"] == head and r["model"] == "step"]
+        qs = [r["q_lps"] for r in step_rows]
+        spread[head] = 100.0 * (max(qs) - min(qs)) / min(qs)
+    return {"d": d, "label": dn_label(d), "length_m": length, "rows": rows,
+            "spread_pct": {str(k): v for k, v in spread.items()},
+            "placements": list(SWITCH_PLACEMENTS)}
+
+
+def md_placement(pc: dict) -> str:
+    lines = ["| Head (m) | Switch placed at Re | Flow (L/s) | Reynolds | The law it landed in |",
+             "| ---: | ---: | ---: | ---: | --- |"]
+    for r in pc["rows"]:
+        where = ("blended" if r["model"] == "blended" else f"{r['switch_re']:.0f}")
+        lines.append(f"| {r['head_m']:.3f} | {where} | {r['q_lps']:.4f} |"
+                     f" {r['reynolds']:.0f} | {r['regime']} |")
+    return "\n".join(lines)
+
+
+def placement_html(pc: dict) -> str:
+    rows = []
+    for r in pc["rows"]:
+        where = "blended" if r["model"] == "blended" else "%.0f" % r["switch_re"]
+        rows.append("<tr><td>%.3f</td><td>%s</td><td>%.4f</td><td>%.0f</td><td>%s</td></tr>"
+                    % (r["head_m"], where, r["q_lps"], r["reynolds"], r["regime"]))
+    return ("<table><thead><tr><th>Head (m)</th><th>Switch at Re</th><th>Flow (L/s)</th>"
+            "<th>Reynolds</th><th>Law</th></tr></thead><tbody>"
+            + "".join(rows) + "</tbody></table>")
+
+
 def npsh_case() -> dict:
     """A suction side: what the system offers, what the pump needs, and where they meet."""
     d = DN[20]
@@ -1010,6 +1071,7 @@ def write_docs(data: dict) -> None:
               ("friction.png", "pump.png", "network.png", "tank.png", "hammer.png")}
     op = data["pump"]["op"]
     hm = data["hammer"]
+    pl = data["placement"]
     html = f"""<!doctype html>
 <html lang="en">
 <head>
@@ -1057,6 +1119,14 @@ a two-point parabola would miss the operating point.</figcaption></figure>
 <h2>Friction</h2>
 <figure><img src="{images['friction.png']}" alt="Friction factor against Reynolds number">
 <figcaption>Laminar 64/Re, Colebrook for three relative roughnesses, and the five flows the pipe table uses.</figcaption></figure>
+
+<h2>Where the switch sits</h2>
+<p>The friction factor changes law at Reynolds 2300 and nothing is interpolated, so a line whose head
+falls inside the jump it makes has no single answer: the position of the switch decides it. Same DN20
+line, 30 m, at 0.030 m of head and at 0.150 m as a control - <strong>{pl['spread_pct']['0.03']:.0f}%
+between the lowest and highest placement at the low head, and {pl['spread_pct']['0.15']:.3f}% at the
+high one</strong>.</p>
+{placement_html(pl)}
 
 <h2>The pressure wave</h2>
 <p>The surge section prices a fast closure with Joukowsky's <code>a dv/g</code>. That is a bound on the
@@ -1115,6 +1185,7 @@ def main() -> None:
     tc = transient_case()
     tr = transition_case()
     np_ = npsh_case()
+    pl = placement_case()
     sg = surge_case()
     pd = pdd_case()
     ks = k_sweep()
@@ -1128,6 +1199,7 @@ def main() -> None:
             "transient": {k: v for k, v in tc.items() if not k.endswith("trace")},
             "transition": tr,
             "npsh": np_,
+            "placement": pl,
             "surge": sg,
             "hammer": {k: v for k, v in hc.items() if not k.endswith("trace")},
             "pump_table": pt,
@@ -1155,6 +1227,7 @@ def main() -> None:
     replace_block(readme, "drain", md_drain(drain))
     replace_block(readme, "transition", md_transition(tr))
     replace_block(readme, "npsh", md_npsh(np_))
+    replace_block(readme, "placement", md_placement(pl))
     replace_block(readme, "surge", md_surge(sg))
     replace_block(readme, "hammer", md_hammer(hc))
     replace_block(readme, "pump_table", md_pump_table(pt))

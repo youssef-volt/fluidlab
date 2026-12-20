@@ -447,6 +447,137 @@
     "cavitation_lps_flooded": 1.9941679647647497,
     "static_head_m": 10.112532362712166
   },
+  "placement": {
+    "d": 0.021,
+    "label": "DN20",
+    "length_m": 30.0,
+    "rows": [
+      {
+        "head_m": 0.03,
+        "switch_re": 1500.0,
+        "q_lps": 0.030755981586592485,
+        "reynolds": 1857.6772395973912,
+        "regime": "turbulent",
+        "model": "step"
+      },
+      {
+        "head_m": 0.03,
+        "switch_re": 1800.0,
+        "q_lps": 0.030755981586592485,
+        "reynolds": 1857.6772395973912,
+        "regime": "turbulent",
+        "model": "step"
+      },
+      {
+        "head_m": 0.03,
+        "switch_re": 2000.0,
+        "q_lps": 0.033112298445620324,
+        "reynolds": 1999.9999999999995,
+        "regime": "laminar",
+        "model": "step"
+      },
+      {
+        "head_m": 0.03,
+        "switch_re": 2300.0,
+        "q_lps": 0.03807914321246338,
+        "reynolds": 2300.0,
+        "regime": "turbulent",
+        "model": "step"
+      },
+      {
+        "head_m": 0.03,
+        "switch_re": 3000.0,
+        "q_lps": 0.046632382172648125,
+        "reynolds": 2816.6200693818673,
+        "regime": "laminar",
+        "model": "step"
+      },
+      {
+        "head_m": 0.03,
+        "switch_re": 4000.0,
+        "q_lps": 0.046632382172648125,
+        "reynolds": 2816.6200693818673,
+        "regime": "laminar",
+        "model": "step"
+      },
+      {
+        "head_m": 0.03,
+        "switch_re": 2300.0,
+        "q_lps": 0.04084106846514014,
+        "reynolds": 2466.821717750135,
+        "regime": "turbulent",
+        "model": "blended"
+      },
+      {
+        "head_m": 0.15,
+        "switch_re": 1500.0,
+        "q_lps": 0.07833059498044216,
+        "reynolds": 4731.208563433488,
+        "regime": "turbulent",
+        "model": "step"
+      },
+      {
+        "head_m": 0.15,
+        "switch_re": 1800.0,
+        "q_lps": 0.07833059498044216,
+        "reynolds": 4731.208563433488,
+        "regime": "turbulent",
+        "model": "step"
+      },
+      {
+        "head_m": 0.15,
+        "switch_re": 2000.0,
+        "q_lps": 0.07833059498044216,
+        "reynolds": 4731.208563433488,
+        "regime": "turbulent",
+        "model": "step"
+      },
+      {
+        "head_m": 0.15,
+        "switch_re": 2300.0,
+        "q_lps": 0.07833059498044216,
+        "reynolds": 4731.208563433488,
+        "regime": "turbulent",
+        "model": "step"
+      },
+      {
+        "head_m": 0.15,
+        "switch_re": 3000.0,
+        "q_lps": 0.07833059498044216,
+        "reynolds": 4731.208563433488,
+        "regime": "turbulent",
+        "model": "step"
+      },
+      {
+        "head_m": 0.15,
+        "switch_re": 4000.0,
+        "q_lps": 0.07833059498044216,
+        "reynolds": 4731.208563433488,
+        "regime": "turbulent",
+        "model": "step"
+      },
+      {
+        "head_m": 0.15,
+        "switch_re": 2300.0,
+        "q_lps": 0.07833059498044216,
+        "reynolds": 4731.208563433488,
+        "regime": "turbulent",
+        "model": "blended"
+      }
+    ],
+    "spread_pct": {
+      "0.03": 51.62052962398921,
+      "0.15": 0.0
+    },
+    "placements": [
+      1500.0,
+      1800.0,
+      2000.0,
+      2300.0,
+      3000.0,
+      4000.0
+    ]
+  },
   "surge": {
     "d": 0.1023,
     "label": "DN100",

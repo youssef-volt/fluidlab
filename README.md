@@ -13,7 +13,7 @@ Requires Python 3.10 or later.
 ```sh
 python -m pip install -r requirements.txt
 python bench.py                                  # figures, tables, docs/index.html
-python -m unittest discover -s tests -v          # 77 checks
+python -m unittest discover -s tests -v          # 82 checks
 ```
 
 The check that these are the numbers the current code produces: clone the repository, run the
@@ -499,6 +499,61 @@ instrumentation or dosing line at a few hundredths of a litre per second - where
 answer depends on which side of 2300 the pump curve happens to land. Every other case in this README
 is turbulent at 2300 several times over, so the choice does not reach them.
 
+## Where the switch is placed, on a line that sits in the band
+
+The section above says the step model's answer "depends on which side of 2300 the pump curve happens
+to land". That is the whole of the sensitivity, and it is measurable rather than arguable: put the
+switch at each Reynolds a real transition wanders over and solve a line for its flow at a fixed head.
+`fixed_head_flow` does the solve by bisection, which is deliberate - a Newton step taken across the
+step in `f` converges to whichever side it happens to land on.
+
+A DN20 line, 30 m long, at two heads: 0.030 m, which sits inside the jump the step makes, and 0.150 m,
+which is the control.
+
+```bash
+python -c "import bench; print(bench.md_placement(bench.placement_case()))"
+```
+```
+<!-- placement:start -->
+| Head (m) | Switch placed at Re | Flow (L/s) | Reynolds | The law it landed in |
+| ---: | ---: | ---: | ---: | --- |
+| 0.030 | 1500 | 0.0308 | 1858 | turbulent |
+| 0.030 | 1800 | 0.0308 | 1858 | turbulent |
+| 0.030 | 2000 | 0.0331 | 2000 | laminar |
+| 0.030 | 2300 | 0.0381 | 2300 | turbulent |
+| 0.030 | 3000 | 0.0466 | 2817 | laminar |
+| 0.030 | 4000 | 0.0466 | 2817 | laminar |
+| 0.030 | blended | 0.0408 | 2467 | turbulent |
+| 0.150 | 1500 | 0.0783 | 4731 | turbulent |
+| 0.150 | 1800 | 0.0783 | 4731 | turbulent |
+| 0.150 | 2000 | 0.0783 | 4731 | turbulent |
+| 0.150 | 2300 | 0.0783 | 4731 | turbulent |
+| 0.150 | 3000 | 0.0783 | 4731 | turbulent |
+| 0.150 | 4000 | 0.0783 | 4731 | turbulent |
+| 0.150 | blended | 0.0783 | 4731 | turbulent |
+<!-- placement:end -->
+```
+
+At 0.030 m of head the placement decides the answer outright. With the switch at 1500 or 1800 the
+line solves turbulent at 1858 and passes 0.0308 L/s; at 2000 it is still turbulent, at 2000, and
+passes 0.0331; at 2300, 0.0381; and at 3000 or 4000 the laminar branch can reach the head, so the
+solve lands laminar at 2817 and the same pipe passes 0.0466 L/s. That is 51.6% between the lowest and
+the highest, on a line whose geometry never changed and whose head never changed - the switch, which
+is a modelling choice and not a measurement, is doing all of it. The blended model gives 0.0408 L/s,
+inside the spread and equal to none of the step answers, which is the honest picture of a model that
+interpolates a transition nobody has characterised.
+
+At 0.150 m the control is flat: every placement, blended or step, gives 0.0783 L/s, because the
+operating Reynolds is 4731 and no switch in the band is anywhere near it. That is what makes the
+0.030 m row a measurement of the switch rather than of the solver: the same solver, the same pipe,
+the same bisection, and the only difference is whether the operating point is inside the jump.
+
+So the Limits sentence has a size now. A line sized to sit in the band - a DN20 dosing or
+instrumentation line at a few hundredths of a litre per second - carries 52% of uncertainty in its
+flow that no amount of mesh, tolerance or care will remove, because it is not numerical: it is the
+friction law's own discontinuity. The way out is not a finer solve but a measured regime, and the
+section above is right that the blend only hides the question.
+
 ## One temperature per solve, and what a cooling line costs it
 
 The Limits say nothing here models "a temperature that varies along the pipe: one temperature per
@@ -628,13 +683,16 @@ line, and the outlet temperature is the conservative single number if one has to
 Re = 2300 by default, which is worth a 76% jump in friction factor on a DN20 pipe (measured in the
 transition section above); `transition="smooth"` blends the two laws across 2300 to 4000 in log
 Reynolds, and that blend is continuous but no more physical than the step, because a real transition
-depends on how disturbed the flow is and neither model contains that.
+depends on how disturbed the flow is and neither model contains that. `laminar_limit` moves the switch,
+and the section above prices where it sits: on a DN20 line whose head falls inside the jump, placing
+it anywhere from 1500 to 4000 changes the flow by 51.6%, against 0.000% on the same line at a head well
+above the band.
 
 ## Layout
 
 ```text
 fluidlab/        the four modules
-tests/           77 unittest checks
+tests/           82 unittest checks
 bench.py         every number, figure and table in this README
 figures/         regenerated by bench.py
 results/         bench.json, regenerated by bench.py

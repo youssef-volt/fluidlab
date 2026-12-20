@@ -696,3 +696,49 @@ class ColumnInertiaTests(unittest.TestCase):
         import bench
         for line in bench.md_drain(bench.drain_case()).splitlines():
             self.assertIn(line, self.readme, line)
+
+class TestSwitchPlacement(unittest.TestCase):
+    """Where the laminar-turbulent switch sits, on a line whose head falls inside the step."""
+
+    @classmethod
+    def setUpClass(cls):
+        import bench
+        cls.case = bench.placement_case()
+        cls.rows = cls.case["rows"]
+
+    def _step_flows(self, head):
+        return [r["q_lps"] for r in self.rows if r["head_m"] == head and r["model"] == "step"]
+
+    def test_the_control_head_is_flat_across_every_placement(self):
+        flows = self._step_flows(0.150)
+        self.assertLess((max(flows) - min(flows)) / min(flows), 1e-9, flows)
+
+    def test_the_band_head_moves_by_half_across_the_placements(self):
+        flows = self._step_flows(0.030)
+        spread = 100.0 * (max(flows) - min(flows)) / min(flows)
+        self.assertGreater(spread, 40.0, flows)
+        self.assertLess(spread, 60.0, flows)
+
+    def test_the_blend_lands_inside_the_step_spread_and_on_no_step_answer(self):
+        flows = self._step_flows(0.030)
+        blended = next(r["q_lps"] for r in self.rows
+                       if r["head_m"] == 0.030 and r["model"] == "blended")
+        self.assertGreater(blended, min(flows))
+        self.assertLess(blended, max(flows))
+        for q in flows:
+            self.assertGreater(abs(blended - q) / q, 0.01, (blended, q))
+
+    def test_the_switch_defaults_to_the_shipped_limit(self):
+        from fluidlab import fluids
+        q, d = 0.05e-3, 0.0210
+        self.assertEqual(fluids.friction_factor(q, d, fluids.WATER_20C, 4.5e-5),
+                         fluids.friction_factor(q, d, fluids.WATER_20C, 4.5e-5,
+                                                laminar_limit=fluids.LAMINAR_LIMIT))
+        self.assertEqual(fluids.head_loss(q, d, 30.0)["h_total"],
+                         fluids.head_loss(q, d, 30.0,
+                                          laminar_limit=fluids.LAMINAR_LIMIT)["h_total"])
+
+    def test_the_readme_quotes_the_placement_table(self):
+        import bench
+        text = (pathlib.Path(__file__).resolve().parent.parent / "README.md").read_text()
+        self.assertIn(bench.md_placement(self.case), text)
