@@ -12,6 +12,7 @@ import base64
 import json
 import math
 import pathlib
+import textwrap
 import shutil
 
 import matplotlib
@@ -221,6 +222,70 @@ def md_temperature(rep: dict) -> str:
         lines.append("| %.0f | %.1f | %.4f | %.0f | %.5f | %.2f | %.3f | %.2f | %.2f |" % (
             r["temp_c"], r["rho"], r["mu"] * 1e3, r["re"], r["f"], r["head_per_100m"],
             r["head_vs_20"], r["pump_q_lps"], r["cavitation_lps"]))
+    return "\n".join(lines)
+
+
+def temperature_profile_rows(lengths_m=(10.0, 50.0, 200.0), t_in_c=80.0, t_amb_c=20.0,
+                             cooling_length_m=80.0, d_m=0.020, q_m3_s=0.0005,
+                             roughness=4.5e-5, segments=40):
+    """What one temperature per solve costs when the water cools along the pipe.
+
+    The Limits say nothing here models "a temperature that varies along the pipe: one temperature per
+    solve, applied to every node". This prices that assumption. A pipe losing heat through a fixed
+    wall conductance settles on an exponential profile, so the temperature the water is at is not the
+    arithmetic mean of the ends, and the friction gradient - which goes as viscosity to a power - is
+    not linear in it either.
+
+    The distributed answer is the sum of ``head_loss`` over ``segments`` slices, each with its own
+    ``water(t)``. The three lumped answers are the inlet temperature, the outlet temperature, and the
+    arithmetic mean of the two, which is the one a person reaches for.
+    """
+    rows = []
+    for length in lengths_m:
+        t_out = t_amb_c + (t_in_c - t_amb_c) * math.exp(-length / cooling_length_m)
+        step = length / segments
+        h_dist = 0.0
+        for k in range(segments):
+            x = (k + 0.5) * step
+            t = t_amb_c + (t_in_c - t_amb_c) * math.exp(-x / cooling_length_m)
+            h_dist += fluids.head_loss(q_m3_s, d_m, step, water.water(t), roughness)["h_total"]
+
+        def lumped(t):
+            return fluids.head_loss(q_m3_s, d_m, length, water.water(t), roughness)["h_total"]
+
+        h_in, h_out = lumped(t_in_c), lumped(t_out)
+        h_mean = lumped(0.5 * (t_in_c + t_out))
+        rows.append({"length_m": length, "t_out_c": t_out, "h_distributed_m": h_dist,
+                     "h_inlet_m": h_in, "h_outlet_m": h_out, "h_mean_m": h_mean,
+                     "mean_error_pct": 100.0 * (h_mean - h_dist) / h_dist,
+                     "inlet_error_pct": 100.0 * (h_in - h_dist) / h_dist,
+                     "outlet_error_pct": 100.0 * (h_out - h_dist) / h_dist})
+    return rows
+
+
+def temperature_profile_markdown(rows):
+    lines = ["| line length | outlet temperature | distributed | at the inlet | at the outlet |"
+             " at the mean of the two |", "| ---: | ---: | ---: | ---: | ---: | ---: |"]
+    for r in rows:
+        lines.append("| %.0f m | %.1f C | %.3f m | %+.1f%% | %+.1f%% | %+.1f%% |" % (
+            r["length_m"], r["t_out_c"], r["h_distributed_m"], r["inlet_error_pct"],
+            r["outlet_error_pct"], r["mean_error_pct"]))
+    lines.append("")
+    worst = max(rows, key=lambda r: abs(r["mean_error_pct"]))
+    last = rows[-1]
+    lines.append(textwrap.fill(
+        "On a %.0f m line cooling from 80 C to %.1f C the single-temperature solve at the arithmetic "
+        "mean is %+.1f%% on the friction head. The mean is wrong in the direction that matters, "
+        "because the friction gradient is convex in temperature - the cold half of the line costs "
+        "more per metre than the hot half, and a mean taken in temperature weights the two equally. "
+        "The error is nothing on a short line (%.1f%% at %.0f m) and only becomes a design number "
+        "past the cooling length, which is the honest scope of the assumption: one temperature per "
+        "solve is fine for the lines the rest of this package models and wrong for a long hot main. "
+        "If a single number has to be chosen, the outlet temperature is the safe one - %+.1f%% here, "
+        "over-predicting the head the pump needs, where the inlet temperature is %+.1f%% and "
+        "under-predicts it."
+        % (last["length_m"], last["t_out_c"], last["mean_error_pct"], rows[0]["mean_error_pct"],
+           rows[0]["length_m"], last["outlet_error_pct"], last["inlet_error_pct"]), width=92))
     return "\n".join(lines)
 
 

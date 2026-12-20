@@ -601,3 +601,35 @@ class TestNpshShape(unittest.TestCase):
         for line in bench.md_npsh_shape(bench.npsh_shape_case()).splitlines():
             self.assertIn(line, text)
 
+
+class TemperatureProfileTests(unittest.TestCase):
+    """What one temperature per solve costs on a line that cools along its length."""
+
+    @classmethod
+    def setUpClass(cls):
+        import bench
+        cls.rows = bench.temperature_profile_rows()
+
+    def test_a_short_line_does_not_care(self):
+        self.assertLess(abs(self.rows[0]["mean_error_pct"]), 0.2, self.rows[0])
+
+    def test_a_long_hot_main_does(self):
+        last = self.rows[-1]
+        self.assertLess(last["mean_error_pct"], -1.0, last)
+        # the mean under-predicts, the outlet over-predicts: the sign is the point
+        self.assertGreater(last["outlet_error_pct"], 0.0, last)
+        self.assertLess(last["inlet_error_pct"], last["mean_error_pct"], last)
+
+    def test_the_distributed_answer_sits_between_the_two_ends(self):
+        for r in self.rows:
+            self.assertGreater(r["h_distributed_m"], 0.0)
+            self.assertLess(min(r["h_inlet_m"], r["h_outlet_m"]), r["h_distributed_m"], r)
+            self.assertGreater(max(r["h_inlet_m"], r["h_outlet_m"]), r["h_distributed_m"], r)
+
+    def test_the_readme_quotes_the_profile_table(self):
+        import bench
+        text = (pathlib.Path(__file__).resolve().parent.parent / "README.md").read_text()
+        for line in bench.temperature_profile_markdown(self.rows).splitlines():
+            if line.startswith("|"):
+                self.assertIn(line, text)
+
