@@ -97,3 +97,103 @@ def drain_laminar(tank_d: float, level0: float, pipe_d: float, pipe_length: floa
         t += dt
         trace.append((t, h, flow(h)))
     return {"trace": trace, "tau": tau, "t_end": t_end, "dt": dt}
+
+
+def _pipe_area(d: float) -> float:
+    return 0.25 * math.pi * d * d
+
+
+def fill_inertial(pump: Pump, tank_d: float, level0: float, level_target: float,
+                  pipe_length: float, pipe_d: float, roughness: float = 4.5e-5,
+                  k_minor: float = 0.0, dt: float = 0.05, t_max: float = 100000.0,
+                  fluid: Fluid = WATER_20C) -> dict:
+    """Filling with the water column's own inertia, which the quasi-steady model drops.
+
+    The quasi-steady model solves the operating point at each level, which assumes the column
+    accelerates instantly. This integrates the momentum equation for the column alongside the level:
+
+        dh/dt = q / A_tank
+        dq/dt = (g A_pipe / L) (H_pump(q) - h - h_loss(q))
+
+    so the flow has its own time constant, L A_pipe / (g A_tank), and the question the section asks
+    is whether that constant is small against the fill time. RK4 on the pair, with the same
+    interpolation at the target level the quasi-steady fill uses.
+    """
+    a_tank = tank_area(tank_d)
+    a_pipe = _pipe_area(pipe_d)
+
+    def deriv(h: float, q: float):
+        drive = pump.head(q) - h if pump is not None else h
+        loss = head_loss(q, pipe_d, pipe_length, fluid, roughness, k_minor)["h_total"]
+        return q / a_tank, (G * a_pipe / pipe_length) * (drive - loss)
+
+    t, h, q = 0.0, level0, 0.0
+    trace = [(t, h, q)]
+    while t < t_max and h < level_target:
+        k1 = deriv(h, q)
+        k2 = deriv(h + 0.5 * dt * k1[0], q + 0.5 * dt * k1[1])
+        k3 = deriv(h + 0.5 * dt * k2[0], q + 0.5 * dt * k2[1])
+        k4 = deriv(h + dt * k3[0], q + dt * k3[1])
+        h_prev = h
+        h = h + dt * (k1[0] + 2.0 * k2[0] + 2.0 * k3[0] + k4[0]) / 6.0
+        q = max(0.0, q + dt * (k1[1] + 2.0 * k2[1] + 2.0 * k3[1] + k4[1]) / 6.0)
+        t += dt
+        if h >= level_target:
+            frac = (level_target - h_prev) / (h - h_prev) if h != h_prev else 1.0
+            t = t - dt + frac * dt
+            h = level_target
+        trace.append((t, h, q))
+    return {"t_fill": t if h >= level_target else float("nan"),
+            "reached": h >= level_target, "trace": trace,
+            "tau_s": pipe_length * a_pipe / (G * a_tank)}
+
+
+def drain_inertial(tank_d: float, level0: float, pipe_d: float, pipe_length: float,
+                   roughness: float = 4.5e-5, k_minor: float = 0.0, dt: float = 0.05,
+                   t_max: float = 100000.0, fluid: Fluid = WATER_20C) -> dict:
+    """Draining to empty with the column's inertia: the head that drives the flow is the level."""
+    a_tank = tank_area(tank_d)
+    a_pipe = _pipe_area(pipe_d)
+
+    def deriv(h: float, q: float):
+        loss = head_loss(q, pipe_d, pipe_length, fluid, roughness, k_minor)["h_total"]
+        return -q / a_tank, (G * a_pipe / pipe_length) * (h - loss)
+
+    t, h, q = 0.0, level0, 0.0
+    trace = [(t, h, q)]
+    while t < t_max and h > 0.0:
+        k1 = deriv(h, q)
+        k2 = deriv(h + 0.5 * dt * k1[0], q + 0.5 * dt * k1[1])
+        k3 = deriv(h + 0.5 * dt * k2[0], q + 0.5 * dt * k2[1])
+        k4 = deriv(h + dt * k3[0], q + dt * k3[1])
+        h = h + dt * (k1[0] + 2.0 * k2[0] + 2.0 * k3[0] + k4[0]) / 6.0
+        q = max(0.0, q + dt * (k1[1] + 2.0 * k2[1] + 2.0 * k3[1] + k4[1]) / 6.0)
+        t += dt
+        trace.append((t, max(0.0, h), q))
+    return {"t_empty": t, "trace": trace,
+            "tau_s": pipe_length * a_pipe / (G * a_tank)}
+
+
+def drain_quasi_steady(tank_d: float, level0: float, pipe_d: float, pipe_length: float,
+                       roughness: float = 4.5e-5, k_minor: float = 0.0, dt: float = 1.0,
+                       t_max: float = 100000.0, fluid: Fluid = WATER_20C) -> dict:
+    """Draining with the flow solved at each level, which is the quasi-steady model's own claim."""
+    a_tank = tank_area(tank_d)
+
+    def flow(h: float) -> float:
+        if h <= 0.0:
+            return 0.0
+        lo, hi = 1e-9, 1.0
+        for _ in range(200):
+            mid = 0.5 * (lo + hi)
+            if head_loss(mid, pipe_d, pipe_length, fluid, roughness, k_minor)["h_total"] < h:
+                lo = mid
+            else:
+                hi = mid
+        return 0.5 * (lo + hi)
+
+    t, h = 0.0, level0
+    while t < t_max and h > 0.0:
+        h -= dt * flow(h) / a_tank
+        t += dt
+    return {"t_empty": t, "trace": [(t, max(0.0, h), flow(max(0.0, h)))]}

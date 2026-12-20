@@ -633,3 +633,48 @@ class TemperatureProfileTests(unittest.TestCase):
             if line.startswith("|"):
                 self.assertIn(line, text)
 
+
+
+class ColumnInertiaTests(unittest.TestCase):
+    """The quasi-steady tank: right for the bracket, wrong for a standpipe, and why."""
+
+    @classmethod
+    def setUpClass(cls):
+        import bench
+        cls.rows = {r["case"]: r for r in bench.inertia_case()}
+        cls.readme = (pathlib.Path(__file__).resolve().parent.parent / "README.md").read_text()
+
+    def test_the_bracket_tank_does_not_care(self):
+        r = self.rows["the bracket's tank"]
+        self.assertLess(r["tau_s"], 0.01)
+        self.assertLess(abs(r["diff_pct"]), 0.5, r)
+
+    def test_a_standpipe_cares_a_lot(self):
+        # the control: same pump and pipe, a tank small enough that the column never settles
+        r = self.rows["a 50 mm standpipe"]
+        self.assertGreater(r["tau_s"], 5.0)
+        self.assertGreater(r["diff_pct"], 50.0, r)
+
+    def test_the_difference_grows_with_the_time_constant(self):
+        order = ["the bracket's tank", "a 150 mm tank", "a 50 mm standpipe"]
+        diffs = [self.rows[k]["diff_pct"] for k in order]
+        taus = [self.rows[k]["tau_s"] for k in order]
+        self.assertEqual(taus, sorted(taus))
+        self.assertEqual(diffs, sorted(diffs))
+
+    def test_the_inertial_fill_settles_on_the_operating_point(self):
+        # physics: held at one level long enough, the flow must be the steady operating point
+        from fluidlab import pump as pump_mod
+        import bench
+        p = bench.make_pump()
+        run = transient.fill_inertial(p, tank_d=2.0, level0=1.0, level_target=4.0,
+                                      pipe_length=60.0, pipe_d=0.0525, dt=0.5)
+        t, h, q = run["trace"][-1]
+        steady = pump_mod.operating_point(p, pump_mod.PipeSystem(
+            h_static=h, length=60.0, d=0.0525))["q"]
+        self.assertAlmostEqual(q / steady, 1.0, places=2)
+
+    def test_the_readme_quotes_the_inertia_table(self):
+        import bench
+        for line in bench.md_inertia(bench.inertia_case()).splitlines():
+            self.assertIn(line, self.readme, line)

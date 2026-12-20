@@ -373,6 +373,43 @@ def network_case() -> dict:
 # case 5: tank filling and a laminar drain
 # --------------------------------------------------------------------------
 
+def inertia_case() -> dict:
+    """The quasi-steady assumption, priced against the column's own inertia.
+
+    The transient model solves the operating point at each level, which assumes the column
+    accelerates instantly. The column's time constant is L A_pipe / (g A_tank): milliseconds for the
+    bracket's tank and a 60 m pipe, seconds for a standpipe. This runs both models on the same pump
+    and pipe at three tank sizes, so the assumption is measured where it holds and where it does not.
+    """
+    p = make_pump()
+    cases = [
+        ("the bracket's tank", 2.0, 60.0),
+        ("a 150 mm tank", 0.15, 100.0),
+        ("a 50 mm standpipe", 0.05, 100.0),
+    ]
+    rows = []
+    for label, tank_d, length in cases:
+        quasi = transient.fill(p, tank_d=tank_d, level0=1.0, level_target=4.0,
+                               pipe_length=length, pipe_d=DN[50], dt=0.5)
+        inert = transient.fill_inertial(p, tank_d=tank_d, level0=1.0, level_target=4.0,
+                                        pipe_length=length, pipe_d=DN[50], dt=0.01)
+        rows.append({"case": label, "tank_d": tank_d, "length_m": length,
+                     "tau_s": inert["tau_s"], "t_quasi_s": quasi["t_fill"],
+                     "t_inertial_s": inert["t_fill"],
+                     "diff_pct": 100.0 * (inert["t_fill"] / quasi["t_fill"] - 1.0)})
+    return rows
+
+
+def md_inertia(rows) -> str:
+    lines = ["| case | tank | pipe | column time constant | quasi-steady fill | with inertia | difference |",
+             "| --- | ---: | ---: | ---: | ---: | ---: | ---: |"]
+    for r in rows:
+        lines.append("| %s | %.0f mm | %.0f m | %.3f s | %.2f s | %.2f s | %+.2f%% |" % (
+            r["case"], 1000 * r["tank_d"], r["length_m"], r["tau_s"], r["t_quasi_s"],
+            r["t_inertial_s"], r["diff_pct"]))
+    return "\n".join(lines)
+
+
 def transient_case() -> dict:
     p = make_pump()
     runs = []
@@ -1056,6 +1093,7 @@ def main() -> None:
     hc = hammer_case()
     pt = pump_table_case()
     tm = temperature_case()
+    inertia = inertia_case()
     checks = verification(fr, pc, nc, tc, hc)
     data = {"friction": fr, "sizing": sc, "pump": pc, "network": nc,
             "transient": {k: v for k, v in tc.items() if not k.endswith("trace")},
@@ -1067,6 +1105,7 @@ def main() -> None:
             "pdd": pd,
             "k_sweep": ks,
             "temperature": tm,
+            "inertia": inertia,
             "verification": checks}
     (RES / "bench.json").write_text(json.dumps(data, indent=2))
 
@@ -1082,6 +1121,7 @@ def main() -> None:
     replace_block(readme, "pump", md_pump(pc))
     replace_block(readme, "network", md_network(nc))
     replace_block(readme, "transient", md_transient(tc))
+    replace_block(readme, "inertia", md_inertia(inertia))
     replace_block(readme, "transition", md_transition(tr))
     replace_block(readme, "npsh", md_npsh(np_))
     replace_block(readme, "surge", md_surge(sg))
