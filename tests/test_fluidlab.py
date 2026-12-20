@@ -577,3 +577,27 @@ class TestWater(unittest.TestCase):
         text = (pathlib.Path(__file__).resolve().parent.parent / "README.md").read_text()
         for line in bench.md_temperature(bench.temperature_case()).splitlines():
             self.assertIn(line, text)
+
+class TestNpshShape(unittest.TestCase):
+    """The requirement curve's exponent, which the Limits call an assumption."""
+
+    def test_the_exponent_is_worth_a_factor_at_high_flow_and_two_percent_at_cavitation(self):
+        rep = bench.npsh_shape_case()
+        rows = {r["exponent"]: r for r in rep["rows"]}
+        self.assertAlmostEqual(rows[2.0]["required_at_rated"], 2.0, places=9)
+        self.assertGreater(rows[3.0]["required_at_1p5"], 2.2 * rows[1.0]["required_at_1p5"])
+        cav = [rows[e]["cavitation_lps"] for e in (1.0, 1.5, 2.0, 3.0)]
+        self.assertLess(max(cav) / min(cav) - 1.0, 0.05, cav)
+        # the shipped exponent is the one the rest of the section quotes
+        self.assertAlmostEqual(rows[2.0]["cavitation_lps"], 1.74, places=2)
+
+    def test_a_non_positive_exponent_is_refused(self):
+        for e in (0.0, -1.0):
+            with self.assertRaises(ValueError):
+                npsh.npsh_required_m(1e-3, 2e-3, 2.0, e)
+
+    def test_the_readme_quotes_the_requirement_shape_table(self):
+        text = (pathlib.Path(__file__).resolve().parent.parent / "README.md").read_text()
+        for line in bench.md_npsh_shape(bench.npsh_shape_case()).splitlines():
+            self.assertIn(line, text)
+

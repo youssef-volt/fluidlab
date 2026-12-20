@@ -345,6 +345,37 @@ def transient_case() -> dict:
 # the checks
 # --------------------------------------------------------------------------
 
+def npsh_shape_case(q_rated=2.0e-3, npsh_rated=2.0, exponents=npsh.NPSH_EXPONENTS):
+    """What the required-NPSH curve's shape is worth, on the suction line the section above sizes.
+
+    The requirement is one rated point and a power law through it, and the exponent is an assumption.
+    It changes what the pump needs away from its rating a great deal, and the flow where this line
+    cavitates hardly at all - because the margin crosses zero near the rating, which is the one point
+    every shape passes through.
+    """
+    rows = []
+    for e in exponents:
+        cav = npsh.cavitation_flow(q_rated, npsh_rated, DN[20], 3.0, suction_lift_m=2.0,
+                                   roughness=EPS, k_minor=1.5, exponent=e)
+        rows.append({"exponent": e,
+                     "required_at_rated": npsh.npsh_required_m(q_rated, q_rated, npsh_rated, e),
+                     "required_at_1p5": npsh.npsh_required_m(1.5 * q_rated, q_rated, npsh_rated, e),
+                     "required_at_half": npsh.npsh_required_m(0.5 * q_rated, q_rated, npsh_rated, e),
+                     "cavitation_lps": None if cav is None else cav * 1e3})
+    return {"rows": rows, "q_rated_lps": q_rated * 1e3, "npsh_rated_m": npsh_rated}
+
+
+def md_npsh_shape(rep):
+    lines = ["| exponent | required at half rated | required at rated | required at 1.5x rated |"
+             " the line cavitates at |",
+             "| ---: | ---: | ---: | ---: | ---: |"]
+    for r in rep["rows"]:
+        lines.append("| %.1f | %.2f m | %.2f m | %.2f m | %s |" % (
+            r["exponent"], r["required_at_half"], r["required_at_rated"], r["required_at_1p5"],
+            "never" if r["cavitation_lps"] is None else "%.2f L/s" % r["cavitation_lps"]))
+    return "\n".join(lines)
+
+
 def verification(fr: dict, pc: dict, nc: dict, tc: dict, hc: dict) -> list:
     laminar_worst = 0.0
     for q in (1e-5, 2e-5, 3e-5):
@@ -994,6 +1025,9 @@ def main() -> None:
     replace_block(readme, "pdd", md_pdd(pd))
     replace_block(readme, "k_sweep", md_k_sweep(ks))
     replace_block(readme, "temperature", md_temperature(tm))
+    ns = npsh_shape_case()
+    data["npsh_shape"] = ns
+    replace_block(readme, "npsh_shape", md_npsh_shape(ns))
     replace_block(readme, "verification", md_verification(checks))
     write_docs(data)
 

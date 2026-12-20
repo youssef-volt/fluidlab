@@ -49,23 +49,37 @@ def npsh_available_m(q, d, suction_length_m, fluid=fluids.WATER_20C, suction_lif
     return static - suction_lift_m - loss
 
 
-def npsh_required_m(q, q_rated, npsh_rated_m):
-    """NPSH the pump needs at this flow, from one rated point and the usual q^2 shape."""
+#: the exponent the required-NPSH curve is usually given, and the range a real pump's curve covers.
+#: q^2 is the common shape; a curve that is flatter at low flow (a larger exponent) or steeper
+#: (a smaller one) is a different pump, and nothing here measures which one you have.
+NPSH_EXPONENT = 2.0
+NPSH_EXPONENTS = (1.0, 1.5, 2.0, 3.0)
+
+
+def npsh_required_m(q, q_rated, npsh_rated_m, exponent=NPSH_EXPONENT):
+    """NPSH the pump needs at this flow, from one rated point and a power law through it.
+
+    ``exponent`` is 2 for the usual ``k q^2`` shape. It is an assumption, not a measurement, and the
+    section above sweeps it: the rated point is fixed either way, so the exponent decides what the
+    pump needs *away* from its rating, which is exactly where a suction line gets into trouble.
+    """
     if q_rated <= 0 or npsh_rated_m < 0:
         raise ValueError("the rated point must be positive")
-    return npsh_rated_m * (q / q_rated) ** 2
+    if exponent <= 0:
+        raise ValueError("the exponent must be positive")
+    return npsh_rated_m * (q / q_rated) ** exponent
 
 
 def cavitation_flow(q_rated, npsh_rated_m, d, suction_length_m, fluid=fluids.WATER_20C,
                     suction_lift_m=0.0, roughness=4.5e-5, k_minor=0.0, temp_c=20.0,
-                    p_atm_pa=P_ATM_PA, q_hi=None):
+                    p_atm_pa=P_ATM_PA, q_hi=None, exponent=NPSH_EXPONENT):
     """The flow at which available NPSH falls to required, m^3/s, or None if it never does."""
     kw = dict(d=d, suction_length_m=suction_length_m, fluid=fluid, suction_lift_m=suction_lift_m,
               roughness=roughness, k_minor=k_minor, temp_c=temp_c, p_atm_pa=p_atm_pa)
 
     def margin(q):
         return (npsh_available_m(q, **kw)
-                - npsh_required_m(q, q_rated, npsh_rated_m))
+                - npsh_required_m(q, q_rated, npsh_rated_m, exponent))
 
     if margin(0.0) <= 0.0:
         return 0.0                       # cavitates before it starts: the lift alone is too much
