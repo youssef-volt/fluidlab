@@ -842,6 +842,35 @@
       "diff_pct": 94.42829726857403
     }
   ],
+  "drain": [
+    {
+      "case": "the bracket's tank",
+      "tank_d": 2.0,
+      "length_m": 60.0,
+      "tau_s": 0.004215889218030623,
+      "t_quasi_s": 6167.0,
+      "t_inertial_s": 6157.710000087988,
+      "diff_pct": -0.15064050449183908
+    },
+    {
+      "case": "a 150 mm tank",
+      "tank_d": 0.15,
+      "length_m": 100.0,
+      "tau_s": 1.249152360897962,
+      "t_quasi_s": 45.5,
+      "t_inertial_s": 40.12000000000059,
+      "diff_pct": -11.824175824174532
+    },
+    {
+      "case": "a 50 mm standpipe",
+      "tank_d": 0.05,
+      "length_m": 100.0,
+      "tau_s": 11.242371248081659,
+      "t_quasi_s": 4.5,
+      "t_inertial_s": 5.6699999999999235,
+      "diff_pct": 25.99999999999829
+    }
+  ],
   "verification": [
     {
       "check": "laminar friction factor against 64/Re",

@@ -678,3 +678,21 @@ class ColumnInertiaTests(unittest.TestCase):
         import bench
         for line in bench.md_inertia(bench.inertia_case()).splitlines():
             self.assertIn(line, self.readme, line)
+
+    def test_the_drain_comparison_agrees_where_the_constant_is_short(self):
+        import bench
+        rows = {r["case"]: r for r in bench.drain_case()}
+        r = rows["the bracket's tank"]
+        self.assertLess(abs(r["diff_pct"]), 1.0, r)
+
+    def test_the_drain_flips_sign_when_the_constant_outgrows_the_drain(self):
+        # faster where the column can follow, slower where it cannot: both signs are the same physics
+        import bench
+        rows = {r["case"]: r for r in bench.drain_case()}
+        self.assertLess(rows["a 150 mm tank"]["diff_pct"], 0.0, rows["a 150 mm tank"])
+        self.assertGreater(rows["a 50 mm standpipe"]["diff_pct"], 0.0, rows["a 50 mm standpipe"])
+
+    def test_the_readme_quotes_the_drain_table(self):
+        import bench
+        for line in bench.md_drain(bench.drain_case()).splitlines():
+            self.assertIn(line, self.readme, line)

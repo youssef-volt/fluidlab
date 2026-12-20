@@ -400,6 +400,34 @@ def inertia_case() -> dict:
     return rows
 
 
+def drain_case() -> dict:
+    """The same assumption on the draining side, timed to a stated level rather than to empty.
+
+    Empty is not a finite time: as the level falls the flow goes laminar, friction becomes linear in
+    it, and the level decays exponentially. Time to a level is a number; time to empty is the tail of
+    an exponential and belongs to the integrator. The two models are compared at 50 mm.
+    """
+    rows = []
+    for label, tank_d, length in (("the bracket's tank", 2.0, 60.0), ("a 150 mm tank", 0.15, 100.0),
+                                  ("a 50 mm standpipe", 0.05, 100.0)):
+        quasi = transient.drain_quasi_steady(tank_d, 4.0, DN[50], length, dt=0.5)
+        inert = transient.drain_inertial(tank_d, 4.0, DN[50], length, dt=0.01)
+        rows.append({"case": label, "tank_d": tank_d, "length_m": length,
+                     "tau_s": inert["tau_s"], "t_quasi_s": quasi["t_to_level"],
+                     "t_inertial_s": inert["t_to_level"],
+                     "diff_pct": 100.0 * (inert["t_to_level"] / quasi["t_to_level"] - 1.0)})
+    return rows
+
+
+def md_drain(rows) -> str:
+    lines = ["| case | column time constant | quasi-steady, 4 m to 50 mm | with inertia | difference |",
+             "| --- | ---: | ---: | ---: | ---: |"]
+    for r in rows:
+        lines.append("| %s | %.3f s | %.2f s | %.2f s | %+.2f%% |" % (
+            r["case"], r["tau_s"], r["t_quasi_s"], r["t_inertial_s"], r["diff_pct"]))
+    return "\n".join(lines)
+
+
 def md_inertia(rows) -> str:
     lines = ["| case | tank | pipe | column time constant | quasi-steady fill | with inertia | difference |",
              "| --- | ---: | ---: | ---: | ---: | ---: | ---: |"]
@@ -1094,6 +1122,7 @@ def main() -> None:
     pt = pump_table_case()
     tm = temperature_case()
     inertia = inertia_case()
+    drain = drain_case()
     checks = verification(fr, pc, nc, tc, hc)
     data = {"friction": fr, "sizing": sc, "pump": pc, "network": nc,
             "transient": {k: v for k, v in tc.items() if not k.endswith("trace")},
@@ -1106,6 +1135,7 @@ def main() -> None:
             "k_sweep": ks,
             "temperature": tm,
             "inertia": inertia,
+            "drain": drain,
             "verification": checks}
     (RES / "bench.json").write_text(json.dumps(data, indent=2))
 
@@ -1122,6 +1152,7 @@ def main() -> None:
     replace_block(readme, "network", md_network(nc))
     replace_block(readme, "transient", md_transient(tc))
     replace_block(readme, "inertia", md_inertia(inertia))
+    replace_block(readme, "drain", md_drain(drain))
     replace_block(readme, "transition", md_transition(tr))
     replace_block(readme, "npsh", md_npsh(np_))
     replace_block(readme, "surge", md_surge(sg))

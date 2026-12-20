@@ -150,8 +150,15 @@ def fill_inertial(pump: Pump, tank_d: float, level0: float, level_target: float,
 
 def drain_inertial(tank_d: float, level0: float, pipe_d: float, pipe_length: float,
                    roughness: float = 4.5e-5, k_minor: float = 0.0, dt: float = 0.05,
-                   t_max: float = 100000.0, fluid: Fluid = WATER_20C) -> dict:
-    """Draining to empty with the column's inertia: the head that drives the flow is the level."""
+                   t_max: float = 100000.0, fluid: Fluid = WATER_20C,
+                   level_target: float = 0.05) -> dict:
+    """Draining to ``level_target`` with the column's inertia: the level drives the flow.
+
+    The target is not zero on purpose. As the level falls the flow goes laminar, where friction is
+    linear in the flow, so the level decays exponentially and neither model reaches zero in finite
+    time - the "empty" time is the tail of an exponential and belongs to the integrator, not to the
+    tank. Time to a stated level is a number; time to empty is not.
+    """
     a_tank = tank_area(tank_d)
     a_pipe = _pipe_area(pipe_d)
 
@@ -161,7 +168,7 @@ def drain_inertial(tank_d: float, level0: float, pipe_d: float, pipe_length: flo
 
     t, h, q = 0.0, level0, 0.0
     trace = [(t, h, q)]
-    while t < t_max and h > 0.0:
+    while t < t_max and h > level_target:
         k1 = deriv(h, q)
         k2 = deriv(h + 0.5 * dt * k1[0], q + 0.5 * dt * k1[1])
         k3 = deriv(h + 0.5 * dt * k2[0], q + 0.5 * dt * k2[1])
@@ -170,13 +177,14 @@ def drain_inertial(tank_d: float, level0: float, pipe_d: float, pipe_length: flo
         q = max(0.0, q + dt * (k1[1] + 2.0 * k2[1] + 2.0 * k3[1] + k4[1]) / 6.0)
         t += dt
         trace.append((t, max(0.0, h), q))
-    return {"t_empty": t, "trace": trace,
+    return {"t_to_level": t, "trace": trace,
             "tau_s": pipe_length * a_pipe / (G * a_tank)}
 
 
 def drain_quasi_steady(tank_d: float, level0: float, pipe_d: float, pipe_length: float,
                        roughness: float = 4.5e-5, k_minor: float = 0.0, dt: float = 1.0,
-                       t_max: float = 100000.0, fluid: Fluid = WATER_20C) -> dict:
+                       t_max: float = 100000.0, fluid: Fluid = WATER_20C,
+                       level_target: float = 0.05) -> dict:
     """Draining with the flow solved at each level, which is the quasi-steady model's own claim."""
     a_tank = tank_area(tank_d)
 
@@ -193,7 +201,7 @@ def drain_quasi_steady(tank_d: float, level0: float, pipe_d: float, pipe_length:
         return 0.5 * (lo + hi)
 
     t, h = 0.0, level0
-    while t < t_max and h > 0.0:
+    while t < t_max and h > level_target:
         h -= dt * flow(h) / a_tank
         t += dt
-    return {"t_empty": t, "trace": [(t, max(0.0, h), flow(max(0.0, h)))]}
+    return {"t_to_level": t, "trace": [(t, max(0.0, h), flow(max(0.0, h)))]}
