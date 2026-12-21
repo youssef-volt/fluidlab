@@ -13,7 +13,7 @@ Requires Python 3.10 or later.
 ```sh
 python -m pip install -r requirements.txt
 python bench.py                                  # figures, tables, docs/index.html
-python -m unittest discover -s tests -v          # 87 checks
+python -m unittest discover -s tests -v          # 96 checks
 ```
 
 The check that these are the numbers the current code produces: clone the repository, run the
@@ -318,6 +318,101 @@ closure time that keeps the peak inside the pipe's rating is not necessarily the
 line intact.
 
 
+## A pocket of air at the valve
+
+The wave above is stopped by a rigid valve, and no real valve is that: a high point traps a bubble, a
+line is never bled, a valve seats on air. A pocket is a spring at the end of the column, and whether
+it protects the pipe or hurts it depends on how stiff it is compared with the water trying to
+compress it. `air_pocket_m3` puts one there: the pipe discharges into a gas volume, the valve takes
+water out of it, and `p V^n` holds between the initial state and now. Zero is the rigid valve every
+other table here uses.
+
+The same 0.02 s closure on the same 180 m of DN100, with the pocket swept from a tenth of a litre to
+twenty:
+
+<!-- air_pocket:start -->
+| Pocket (L) | Peak rise (m) | Of the rigid peak | Trough (m) | At vapour |
+| ---: | ---: | ---: | ---: | :---: |
+| 0 | 81.3 | 100% | -49.9 | yes |
+| 0.1 | 81.3 | 100% | 0.24 | yes |
+| 0.25 | 81.2 | 100% | 0.24 | yes |
+| 0.5 | 86.0 | 106% | 1.10 | no |
+| 1 | 77.8 | 96% | 5.26 | no |
+| 2 | 55.6 | 68% | 9.63 | no |
+| 5 | 30.6 | 38% | 21.25 | no |
+| 20 | 12.9 | 16% | 29.28 | no |
+<!-- air_pocket:end -->
+
+Three things come out of it, and the middle one is the surprise.
+
+**A pocket has to be big enough to do anything.** Below about a third of a litre it is crushed to
+vapour pressure inside the first round trip, the model falls back to the vapour limit, and the peak
+is the rigid valve's to within 0.1% - while the trough is still on the vapour line, so the line
+still separates. A little air is not the same as a little protection.
+
+**There is a worst size, not just a best one.** At half a litre the peak is above the rigid one: the
+pocket is stiff enough to reflect the wave like a dead end and soft enough to swallow the water a
+dead end refuses, so the ring runs about a compressed mean instead of about the steady head. That is
+the case a designer would never find by asking "does a pocket help?", and it is why the pocket is
+swept here rather than quoted at one size.
+
+**Above a litre it works, and fast.** Two litres takes the peak to two thirds of the rigid one, five
+to a third, twenty to a sixth, and from a litre up the trough is clear of vapour, which is the part
+that matters for a line that would otherwise separate. At that size the peak stops being a wave
+problem: it is the column's kinetic energy going into the gas, and it is priced in closed form in the
+last table below.
+
+Whether the compression is isothermal or adiabatic is not a detail for a pocket that compresses:
+
+<!-- air_pocket_exponent:start -->
+| Pocket (L) | Peak rise, isothermal (m) | Peak rise, adiabatic (m) | Adiabatic - isothermal |
+| ---: | ---: | ---: | ---: |
+| 0.1 | 81.3 | 81.3 | +0.0% |
+| 0.25 | 81.2 | 81.2 | +0.0% |
+| 0.5 | 86.0 | 81.2 | -5.6% |
+| 1 | 77.8 | 79.4 | +2.1% |
+| 2 | 55.6 | 62.0 | +11.5% |
+| 5 | 30.6 | 35.4 | +15.8% |
+| 20 | 12.9 | 15.2 | +17.5% |
+<!-- air_pocket_exponent:end -->
+
+The exponent is worth nothing where the pocket bottoms out on vapour, 2% at a litre, 11% at two and
+16 to 18% from five up, because a pocket that is doing its job is one that is actually being
+compressed. At half a litre it is the difference between a pocket that helps and one that does not:
+isothermal, that pocket lifts the peak 6% above the rigid valve; adiabatic, it bottoms out on vapour
+and gives the rigid peak back. Nothing here knows which exponent a real pocket follows - it depends on the wall, the
+bubble and how fast it all happens - so both are reported and neither is the answer.
+
+### The closed-form check
+
+On a line short enough that the column moves as one mass, the peak is fixed by energy and not by the
+wave: the kinetic energy the column brings is spent compressing the gas against the reservoir head,
+
+    rho L A v^2 / 2 = p0 V0 [ln r - (1 - 1/r)],    r = V0 / V   (isothermal)
+
+which is the classical air-chamber formula. `airpocket.energy_peak_m` solves it by bisection. Nine
+runs, three line lengths and three pockets, a 1 ms closure:
+
+<!-- air_pocket_energy:start -->
+| Line (m) | Pocket (L) | Peak, characteristics (m) | Peak, energy balance (m) | Difference |
+| ---: | ---: | ---: | ---: | ---: |
+| 10 | 5 | 5.576 | 5.580 | -0.1% |
+| 10 | 20 | 2.681 | 2.670 | +0.4% |
+| 10 | 50 | 1.676 | 1.662 | +0.8% |
+| 20 | 5 | 8.190 | 8.188 | +0.0% |
+| 20 | 20 | 3.870 | 3.842 | +0.7% |
+| 20 | 50 | 2.405 | 2.376 | +1.3% |
+| 40 | 5 | 12.217 | 12.215 | +0.0% |
+| 40 | 20 | 5.630 | 5.571 | +1.0% |
+| 40 | 50 | 3.473 | 3.411 | +1.8% |
+<!-- air_pocket_energy:end -->
+
+The two agree to under 2% everywhere, and the difference grows as the round trip grows against the
+pocket's own period, which is where the rigid-column assumption starts to fail. That is the check
+that says the boundary is the classical one rather than something that looks plausible: an error in
+the gas law, the continuity sign or the characteristic would not land on this formula at nine points
+at once.
+
 ## What the unsteady term does, and what it does not
 
 The Limits say the friction factor is frozen at its steady value, so the decay the wave section shows
@@ -492,6 +587,10 @@ below if you want it again.
 | first peak against Joukowsky a dv/g | 0.861 | % | method of characteristics, 80 reaches, against the closed form |
 | first peak, 20 reaches against 200 | 0.0172 | m | the same closure on two grids; dx = L/n and dt = dx/a |
 | laminar drain against h = h0 exp(-t/tau) | 1.604e-09 | % | tau from Hagen-Poiseuille, 3000 s of drain at dt = 5 s |
+| pocket peak against the air-chamber energy balance | 1.823 | % | nine runs on 10, 20 and 40 m lines, where the column moves as one mass |
+| pocket gas law, p V^n against its initial value | 7.886e-16 | - | worst relative spread over every step of every pocket run |
+| pocket volume balance, flow integral against volume change | 6.852e-17 | m3 | integral of q_in - q_out against the gas volume it displaced, on the runs that never reach vapour |
+| a vanishing pocket against the rigid valve | 0.04203 | m | 0.1 L against no pocket at all, on the same closure |
 | water table at 20 C against the shipped WATER_20C | 0.2994 | % | published 20 C viscosity row against the constant the package carries |
 <!-- verification:end -->
 
@@ -683,7 +782,12 @@ sixth column of the table above): the head is held at vapour pressure wherever t
 solution would go below it, which turns the -49.9 m trough into 0.24 m without moving the peak. That
 is a limit on the reported pressure, not a model of what separates - no cavity volume, no collapse
 shock, and the flow at a limited node keeps the value the unconstrained characteristics gave it, so
-head and flow there solve neither characteristic. A discrete cavity model would not open one on this
+head and flow there solve neither characteristic. An air pocket at the valve is a different thing and
+is modelled as one (`air_pocket_m3`, the section above): one lumped gas volume with a polytropic
+exponent, at the valve and nowhere else, no air distributed along the line, no bubble that travels
+with the flow, and no dissolution. Where the gas would expand past vapour pressure the model stops
+being a pocket and holds the head at vapour, which is the same limit as above - the pocket table
+says which runs hit it. A discrete cavity model would not open one on this
 mesh in any case: on a fast closure the head crosses vapour pressure inside a single time step, by
 which point the flow at that node has reversed, so there is no step in which the pipe is still
 delivering water towards the closed valve. That is why what is here is the limit and not the model. The pump curve's parabola and the missing fittings database are unchanged by any of
@@ -722,8 +826,8 @@ above the band.
 ## Layout
 
 ```text
-fluidlab/        the four modules
-tests/           87 unittest checks
+fluidlab/        the nine modules
+tests/           96 unittest checks
 bench.py         every number, figure and table in this README
 figures/         regenerated by bench.py
 results/         bench.json, regenerated by bench.py

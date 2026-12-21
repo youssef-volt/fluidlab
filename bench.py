@@ -20,7 +20,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
-from fluidlab import fluids, hammer, npsh, network, pump, surge, transient, water
+from fluidlab import airpocket, fluids, hammer, npsh, network, pump, surge, transient, water
 from fluidlab.fluids import G, WATER_20C
 
 ROOT = pathlib.Path(__file__).resolve().parent
@@ -506,7 +506,7 @@ def md_npsh_shape(rep):
     return "\n".join(lines)
 
 
-def verification(fr: dict, pc: dict, nc: dict, tc: dict, hc: dict) -> list:
+def verification(fr: dict, pc: dict, nc: dict, tc: dict, hc: dict, ap: dict) -> list:
     laminar_worst = 0.0
     for q in (1e-5, 2e-5, 3e-5):
         re = fluids.reynolds(q, 0.02, WATER_20C)
@@ -555,7 +555,23 @@ def verification(fr: dict, pc: dict, nc: dict, tc: dict, hc: dict) -> list:
          "how": "the same closure on two grids; dx = L/n and dt = dx/a"},
         {"check": "laminar drain against h = h0 exp(-t/tau)",
          "measured": abs(tc["drain_end"]["rel_error"]) * 100.0, "unit": "%",
-         "how": "tau from Hagen-Poiseuille, 3000 s of drain at dt = 5 s"},        {"check": "water table at 20 C against the shipped WATER_20C",
+         "how": "tau from Hagen-Poiseuille, 3000 s of drain at dt = 5 s"},        {"check": "pocket peak against the air-chamber energy balance",
+         "measured": max(abs(r["error_pct"]) for r in ap["energy_rows"]), "unit": "%",
+         "how": "nine runs on 10, 20 and 40 m lines, where the column moves as one mass"},
+        {"check": "pocket gas law, p V^n against its initial value",
+         "measured": max(r["runs"][n]["gas_spread"] for r in ap["rows"] if not r["rigid"]
+                         for n in (1.0, 1.4)), "unit": "-",
+         "how": "worst relative spread over every step of every pocket run"},
+        {"check": "pocket volume balance, flow integral against volume change",
+         "measured": max([abs(r["runs"][n]["volume_error_m3"]) for r in ap["rows"]
+                          if not r["rigid"] for n in (1.0, 1.4)
+                          if not r["runs"][n]["at_vapour"]] or [0.0]), "unit": "m3",
+         "how": "integral of q_in - q_out against the gas volume it displaced, "
+                "on the runs that never reach vapour"},
+        {"check": "a vanishing pocket against the rigid valve",
+         "measured": abs(ap["rows"][1]["runs"][1.0]["peak_rise_m"] - ap["rigid_peak_rise_m"]),
+         "unit": "m", "how": "0.1 L against no pocket at all, on the same closure"},
+        {"check": "water table at 20 C against the shipped WATER_20C",
          "measured": abs(100.0 * (water.water(20.0).mu / WATER_20C.mu - 1.0)), "unit": "%",
          "how": "published 20 C viscosity row against the constant the package carries"},
     ]
@@ -949,6 +965,69 @@ def fig_hammer(hc: dict) -> None:
     plt.close(fig)
 
 
+def air_pocket_case() -> dict:
+    """The same closure as the wave section, with a pocket of air at the valve."""
+    d = DN[100]
+    length_m, wall_m, q_lps, head_res_m = 180.0, 0.004, 5.0, 30.0
+    a = surge.wave_speed(d, wall_m, surge.MATERIALS["steel"])
+    rep = airpocket.case(length_m, d, q_lps * LPS, head_res_m, a, close_s=0.02, n_reaches=320)
+    traces = {}
+    for volume_l in (0.5, 5.0):
+        run = airpocket.run(length_m, d, q_lps * LPS, head_res_m, a, volume_l, 1.0,
+                            close_s=0.02, n_reaches=320)
+        traces[volume_l] = run["trace"]
+    rep["traces"] = traces
+    rep["label"] = dn_label(d)
+    return rep
+
+
+def md_air_pocket(rep: dict) -> str:
+    return airpocket.markdown(rep)
+
+
+def md_air_pocket_exponent(rep: dict) -> str:
+    return airpocket.markdown_exponent(rep)
+
+
+def md_air_pocket_energy(rep: dict) -> str:
+    return airpocket.markdown_energy(rep["energy_rows"])
+
+
+def fig_air_pocket(rep: dict) -> None:
+    fig, axes = plt.subplots(1, 2, figsize=(9.6, 4.0))
+    rigid = np.array(rep["rigid_trace"])
+    axes[0].plot(rigid[:, 0], rigid[:, 1], color="#1a5fb4", lw=1.2,
+                 label=f"rigid valve, no pocket: {rep['rigid_peak_rise_m']:.0f} m")
+    colours = {0.5: "#b3261e", 5.0: "#26a269"}
+    for volume_l, trace in rep["traces"].items():
+        arr = np.array(trace)
+        row = next(r for r in rep["rows"] if r["volume_l"] == volume_l)
+        axes[0].plot(arr[:, 0], arr[:, 1], color=colours.get(volume_l, "0.4"), lw=1.4,
+                     label=f"{volume_l:g} L pocket: {row['runs'][1.0]['peak_rise_m']:.0f} m")
+    axes[0].axhline(rep["p_vapour_m"], color="#b3261e", ls=":", lw=1)
+    axes[0].text(1.19, rep["p_vapour_m"] + 4.0, "vapour", fontsize=8, color="#b3261e", ha="right")
+    axes[0].set_xlim(0.0, 1.2)
+    axes[0].set_xlabel("time, s")
+    axes[0].set_ylabel("head at the valve, m")
+    axes[0].set_title(f"{rep['close_s']:.2f} s closure, {rep['label']}, {rep['length_m']:.0f} m")
+    axes[0].legend(fontsize=8, frameon=False)
+    axes[0].grid(alpha=0.3)
+
+    volumes = [r["volume_l"] for r in rep["rows"] if not r["rigid"]]
+    for n, colour, name in ((1.0, "#1a5fb4", "isothermal"), (1.4, "#c64600", "adiabatic")):
+        peaks = [r["runs"][n]["peak_rise_m"] for r in rep["rows"] if not r["rigid"]]
+        axes[1].semilogx(volumes, peaks, "o-", color=colour, lw=1.4, ms=4, label=name)
+    axes[1].axhline(rep["rigid_peak_rise_m"], color="0.4", ls=":", lw=1.2, label="rigid valve")
+    axes[1].set_xlabel("pocket volume, L")
+    axes[1].set_ylabel("peak rise, m")
+    axes[1].set_title("the pocket has a worst size, not just a best one")
+    axes[1].legend(fontsize=8, frameon=False)
+    axes[1].grid(alpha=0.3, which="both")
+    fig.tight_layout()
+    fig.savefig(FIG / "airpocket.png", dpi=140)
+    plt.close(fig)
+
+
 def pdd_case() -> dict:
     """The same network with one demand that reads the pressure instead of assuming it."""
     import math
@@ -1160,12 +1239,24 @@ def data_uri(path: pathlib.Path) -> str:
 def write_docs(data: dict) -> None:
     DOCS.mkdir(exist_ok=True)
     (DOCS / "figures").mkdir(exist_ok=True)
-    for name in ("friction.png", "pump.png", "network.png", "tank.png", "hammer.png"):
+    for name in ("friction.png", "pump.png", "network.png", "tank.png", "hammer.png",
+                 "airpocket.png"):
         shutil.copyfile(FIG / name, DOCS / "figures" / name)
     images = {name: data_uri(FIG / name) for name in
-              ("friction.png", "pump.png", "network.png", "tank.png", "hammer.png")}
+              ("friction.png", "pump.png", "network.png", "tank.png", "hammer.png",
+               "airpocket.png")}
     op = data["pump"]["op"]
     hm = data["hammer"]
+    apm = data["air_pocket"]
+    ap0 = apm["rows"][1]["runs"][1.0]
+    ap0 = dict(ap0, volume_l=apm["rows"][1]["volume_l"])
+    worst = max((r for r in apm["rows"] if not r["rigid"]),
+                key=lambda r: r["runs"][1.0]["fraction_of_rigid"])
+    best = min((r for r in apm["rows"] if not r["rigid"] and r["runs"][1.0]["peak_rise_m"] > 0),
+               key=lambda r: r["runs"][1.0]["fraction_of_rigid"])
+    worst = dict(worst["runs"][1.0], volume_l=worst["volume_l"])
+    best = dict(best["runs"][1.0], volume_l=best["volume_l"])
+    apm = dict(apm, worst=worst, best=best)
     pl = data["placement"]
     ts = data["two_source"]
     html = f"""<!doctype html>
@@ -1238,6 +1329,25 @@ simply reports it.</p>
 reservoir and the trough goes below the vapour line. Right: the same line closed in 1 s, where the
 peak is a third of the bound and the trough stays in the pipe.</figcaption></figure>
 
+<h2>A pocket of air at the valve</h2>
+<p>The wave above is stopped by a rigid valve, and no real valve is that. A pocket of air at the
+valve is a spring, and whether it helps depends on how stiff it is. On this line a pocket of
+<strong>{ap0['volume_l']:g} L is crushed to vapour in the first round trip and does nothing</strong>
+- the peak is {ap0['peak_rise_m']:.1f} m against the rigid valve's {apm['rigid_peak_rise_m']:.1f} m
+and the line still separates. At {apm['worst']['volume_l']:g} L the peak is
+<strong>{apm['worst']['peak_rise_m']:.1f} m, {apm['worst']['fraction_of_rigid'] * 100:.0f}% of the
+rigid one</strong>: the pocket is stiff enough to reflect the wave like a dead end and soft enough
+to take the water a dead end refuses. Above that the peak falls away -
+{apm['best']['volume_l']:g} L gives {apm['best']['peak_rise_m']:.1f} m, and the trough lifts off
+vapour entirely.</p>
+<figure><img src="{images['airpocket.png']}" alt="Head at the valve with and without a pocket, and peak against pocket size">
+<figcaption>Left: the same 0.02 s closure with a rigid valve, a 0.5 L pocket and a 5 L one. Right:
+peak rise against pocket volume, isothermal and adiabatic, against the rigid valve's peak.</figcaption></figure>
+<table>
+<tr><th>Pocket (L)</th><th class="num">Peak rise (m)</th><th class="num">Of the rigid peak</th><th class="num">Trough (m)</th><th>At vapour</th></tr>
+{''.join(f'<tr><td>{r["volume_l"]:g}</td><td class="num">{(apm["rigid_peak_rise_m"] if r["rigid"] else r["runs"][1.0]["peak_rise_m"]):.1f}</td><td class="num">{(100.0 if r["rigid"] else 100.0 * r["runs"][1.0]["fraction_of_rigid"]):.0f}%</td><td class="num">{(apm["rigid_trough_head_m"] if r["rigid"] else r["runs"][1.0]["trough_head_m"]):.2f}</td><td>{"yes" if (r["rigid"] or r["runs"][1.0]["at_vapour"]) else "no"}</td></tr>' for r in apm['rows'])}
+</table>
+
 <h2>The network</h2>
 <p>Six pipes, two loops, 10 L/s drawn across four nodes. Hardy Cross closes each loop's head imbalance
 to {data['network']['loop_residual']:.1e} m in {data['network']['iterations']} passes, and continuity holds to
@@ -1272,7 +1382,8 @@ Right: a laminar drain against the closed form its time constant comes from.</fi
 <p class="note">Limits: steady, incompressible, single-phase water. Transients are quasi-steady in the
 filling and draining model, and the water hammer is a separate characteristic solution with steady
 friction and no column separation - it reports a trough below vapour pressure rather than modelling
-what happens there. No minor-loss database beyond the K you supply; the pump curve is a parabola, not
+what happens there. The air pocket is one lumped gas volume at the valve, with an exponent, and not
+air distributed along the line. No minor-loss database beyond the K you supply; the pump curve is a parabola, not
 a manufacturer's table; no cavitation model beyond the NPSH margin.</p>
 
 <footer>Reproduce everything: <code>python bench.py</code> then <code>python -m unittest discover -s tests -v</code>.
@@ -1304,7 +1415,8 @@ def main() -> None:
     inertia = inertia_case()
     two = two_source_case()
     drain = drain_case()
-    checks = verification(fr, pc, nc, tc, hc)
+    ap = air_pocket_case()
+    checks = verification(fr, pc, nc, tc, hc, ap)
     data = {"friction": fr, "sizing": sc, "pump": pc, "network": nc,
             "transient": {k: v for k, v in tc.items() if not k.endswith("trace")},
             "transition": tr,
@@ -1318,6 +1430,7 @@ def main() -> None:
             "temperature": tm,
             "inertia": inertia,
             "two_source": two,
+            "air_pocket": {k: v for k, v in ap.items() if not k.endswith("trace") and k != "traces"},
             "drain": drain,
             "verification": checks}
     (RES / "bench.json").write_text(json.dumps(data, indent=2))
@@ -1327,6 +1440,7 @@ def main() -> None:
     fig_network(nc)
     fig_tank(tc)
     fig_hammer(hc)
+    fig_air_pocket(ap)
 
     readme = ROOT / "README.md"
     replace_block(readme, "friction", md_friction(fr))
@@ -1342,6 +1456,9 @@ def main() -> None:
     replace_block(readme, "placement", md_placement(pl))
     replace_block(readme, "surge", md_surge(sg))
     replace_block(readme, "hammer", md_hammer(hc))
+    replace_block(readme, "air_pocket", md_air_pocket(ap))
+    replace_block(readme, "air_pocket_exponent", md_air_pocket_exponent(ap))
+    replace_block(readme, "air_pocket_energy", md_air_pocket_energy(ap))
     replace_block(readme, "pump_table", md_pump_table(pt))
     replace_block(readme, "pdd", md_pdd(pd))
     replace_block(readme, "k_sweep", md_k_sweep(ks))

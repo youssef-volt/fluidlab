@@ -54,7 +54,8 @@ def run(length_m: float, d: float, q0: float, head_res_m: float, wave_speed: flo
         close_s: float = 0.05, n_reaches: int = 80, t_end_s: float | None = None,
         roughness: float = 4.5e-5, fluid: fluids.Fluid = fluids.WATER_20C,
         p_vapour_m: float = 0.24, unsteady_k: float = 0.0,
-        vapour_limit: bool = False) -> dict:
+        vapour_limit: bool = False, air_pocket_m3: float = 0.0,
+        polytropic_n: float = 1.0) -> dict:
     """One closure on a reservoir-pipe-valve line, solved by characteristics.
 
     ``q0`` is the steady flow before the closure and ``head_res_m`` the reservoir head at the
@@ -66,6 +67,13 @@ def run(length_m: float, d: float, q0: float, head_res_m: float, wave_speed: flo
     would fall below it is held at vapour pressure instead. That is a limit on the reported
     pressure, not a cavity model - see the module docstring. The report always carries the
     unconstrained trough beside the limited one, so the two can be read against each other.
+
+    ``air_pocket_m3`` puts a gas volume at the valve: the pipe discharges into the pocket and the
+    valve takes water out of the pocket, so the pipe end is a compressible boundary rather than a
+    rigid one. ``polytropic_n`` is the exponent the pocket follows, 1.0 for isothermal and 1.4 for
+    adiabatic. Zero (the default) is the rigid valve this module has always solved, and the run is
+    then bit-for-bit the same. With a pocket the vapour limit is not applied at the valve, because
+    the gas law sets that head.
     """
     if n_reaches < 4:
         raise ValueError("need at least four reaches")
@@ -84,6 +92,19 @@ def run(length_m: float, d: float, q0: float, head_res_m: float, wave_speed: flo
     head = [head_res_m - h_f * (i / n_reaches) for i in range(n_reaches + 1)]
     flow = [q0] * (n_reaches + 1)
     h_valve0 = head[-1]
+
+    pocket = float(air_pocket_m3)
+    if pocket < 0.0:
+        raise ValueError("a pocket volume cannot be negative")
+    # absolute pressure at the pipe end is the head there plus one atmosphere of water
+    h_atm = 101325.0 / (fluid.rho * fluids.G)
+    pocket_vol = pocket
+    pocket_vol_max = pocket
+    pocket_vol_min = pocket
+    pocket_inflow = 0.0
+    pocket_cavity = 0.0
+    pocket_vapour_steps = 0
+    gas_lo = gas_hi = None
 
     if t_end_s is None:
         t_end_s = max(6.0 * surge.critical_time_s(length_m, a), 2.0 * close_s)
@@ -118,11 +139,37 @@ def run(length_m: float, d: float, q0: float, head_res_m: float, wave_speed: flo
                 limited_steps += 1
         # valve: the closure schedule sets the flow, so only C+ is used
         frac = 0.0 if close_s <= 0.0 else min(max((t - dt) / close_s, 0.0), 1.0)
-        new_q[n_reaches] = q0 * (1.0 - frac)
-        new_h[n_reaches] = cp[n_reaches] - bp * new_q[n_reaches]
-        if vapour_limit and new_h[n_reaches] < p_vapour_m:
-            new_h[n_reaches] = p_vapour_m
-            limited_steps += 1
+        q_valve = q0 * (1.0 - frac)
+        if pocket > 0.0:
+            # the pipe discharges into the pocket, the valve takes water out of it
+            vol_new, h_valve = _pocket_step(cp[n_reaches], bp, q_valve, dt, pocket,
+                                            pocket_vol, polytropic_n, h_valve0, h_atm)
+            if h_valve < p_vapour_m:
+                # the gas cannot expand past the vapour pressure of the water: hold the pocket at
+                # its largest volume and let the head sit at vapour, which is where the liquid
+                # would separate. The flow is then the unconstrained one, as in the vapour limit,
+                # and the volume the gas would have needed beyond that is a cavity this model does
+                # not track - it is accumulated so the balance below still closes.
+                vol_max = pocket * ((h_valve0 + h_atm) / (p_vapour_m + h_atm)) ** (1.0 / polytropic_n)
+                pocket_cavity += max(0.0, vol_new - vol_max)
+                vol_new = vol_max
+                h_valve = p_vapour_m
+                pocket_vapour_steps += 1
+            pocket_inflow += dt * ((cp[n_reaches] - h_valve) / bp - q_valve)
+            pocket_vol = vol_new
+            pocket_vol_max = max(pocket_vol_max, pocket_vol)
+            pocket_vol_min = min(pocket_vol_min, pocket_vol)
+            gas = (h_valve + h_atm) * pocket_vol ** polytropic_n
+            gas_lo = gas if gas_lo is None else min(gas_lo, gas)
+            gas_hi = gas if gas_hi is None else max(gas_hi, gas)
+            new_q[n_reaches] = (cp[n_reaches] - h_valve) / bp
+            new_h[n_reaches] = h_valve
+        else:
+            new_q[n_reaches] = q_valve
+            new_h[n_reaches] = cp[n_reaches] - bp * new_q[n_reaches]
+            if vapour_limit and new_h[n_reaches] < p_vapour_m:
+                new_h[n_reaches] = p_vapour_m
+                limited_steps += 1
 
         head, flow = new_h, new_q
         min_head = min(min_head, head[-1])
@@ -147,6 +194,15 @@ def run(length_m: float, d: float, q0: float, head_res_m: float, wave_speed: flo
         "min_head_m": min_head, "period_s": period,
         "vapour_limit": vapour_limit, "p_vapour_m": p_vapour_m,
         "vapour_limited_node_steps": limited_steps,
+        "air_pocket_m3": pocket, "polytropic_n": polytropic_n,
+        "pocket_volume_end_m3": pocket_vol,
+        "pocket_volume_max_m3": pocket_vol_max,
+        "pocket_volume_min_m3": pocket_vol_min,
+        "pocket_volume_error_m3": (pocket_inflow + (pocket_vol - pocket) + pocket_cavity) if pocket else 0.0,
+        "pocket_cavity_m3": pocket_cavity,
+        "pocket_vapour_steps": pocket_vapour_steps,
+        "pocket_at_vapour": pocket_vapour_steps > 0,
+        "gas_invariant_spread": (0.0 if not pocket else (gas_hi - gas_lo) / gas_hi),
         "trace": trace,
     }
     if vapour_limit:
@@ -200,6 +256,39 @@ def unsteady_markdown(rows) -> str:
         out.append("| %.2f | %.1f m | %.3f | %.3f |" % (
             r["unsteady_k"], r["peak_rise_m"], r["ratio_2_1"], r["ratio_3_2"]))
     return "\n".join(out)
+
+
+def _pocket_head(vol: float, vol0: float, h0: float, n_poly: float, h_atm: float) -> float:
+    """Head at the pipe end for a pocket of ``vol``, from ``p V^n`` held at the initial state."""
+    return (h0 + h_atm) * (vol0 / vol) ** n_poly - h_atm
+
+
+def _pocket_step(cp: float, b: float, q_out: float, dt: float, vol0: float, vol_prev: float,
+                 n_poly: float, h0: float, h_atm: float, iters: int = 60) -> tuple[float, float]:
+    """One time step on a pocket boundary: continuity and the gas law, solved together.
+
+    ``vol`` is the gas volume, so water flowing in compresses it: ``vol_next = vol_prev -
+    dt (q_in - q_out)`` with ``q_in = (cp - h(vol_next)) / b`` and ``h`` from the gas law. That is
+    one nonlinear equation in the volume, solved by Newton, which cannot run away here: the gas law
+    makes ``dh/dvol`` negative and steep, so the derivative of the residual is above one
+    everywhere.
+    """
+    vol = vol_prev
+    for _ in range(iters):
+        h = _pocket_head(vol, vol0, h0, n_poly, h_atm)
+        q_in = (cp - h) / b
+        residual = vol - vol_prev + dt * (q_in - q_out)
+        dh = -n_poly * (h + h_atm) / vol
+        slope = 1.0 - (dt / b) * dh
+        step = residual / slope
+        vol_next = vol - step
+        if vol_next <= 0.0:                     # a pocket cannot be squeezed out of existence
+            vol_next = 0.5 * vol
+        done = abs(vol_next - vol) <= 1e-15 * max(vol0, 1e-30)
+        vol = vol_next
+        if done:
+            break
+    return vol, _pocket_head(vol, vol0, h0, n_poly, h_atm)
 
 
 def _peaks(trace: list[tuple[float, float, float]]) -> list[tuple[float, float]]:

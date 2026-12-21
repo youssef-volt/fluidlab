@@ -13,7 +13,7 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import bench
-from fluidlab import fluids, hammer, network, npsh, pump, surge, transient, water
+from fluidlab import airpocket, fluids, hammer, network, npsh, pump, surge, transient, water
 from fluidlab.fluids import G, WATER_20C
 
 
@@ -514,6 +514,81 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class TestTheAirPocket(unittest.TestCase):
+    """A gas volume at the valve, and the three things that make it a model rather than a knob."""
+
+    D = 0.1023
+    LENGTH = 180.0
+    Q0 = 5e-3
+    HEAD_RES = 30.0
+
+    @classmethod
+    def setUpClass(cls):
+        cls.a = surge.wave_speed(cls.D, 0.004, surge.MATERIALS["steel"])
+        cls.rigid = hammer.run(cls.LENGTH, cls.D, cls.Q0, cls.HEAD_RES, cls.a,
+                               close_s=0.02, n_reaches=320)
+        cls.case = airpocket.case(cls.LENGTH, cls.D, cls.Q0, cls.HEAD_RES, cls.a,
+                                  close_s=0.02, n_reaches=320)
+        cls.rows = {r["volume_l"]: r for r in cls.case["rows"]}
+
+    def test_a_vanishing_pocket_gives_the_rigid_valve_back(self):
+        # the limit that has to hold: no pocket is a dead end, and a pocket too small to compress
+        # must not invent a softer or a harder boundary
+        peak = self.rows[0.1]["runs"][1.0]["peak_rise_m"]
+        self.assertLess(abs(peak - self.rigid["peak_rise_m"]), 0.002 * self.rigid["peak_rise_m"])
+
+    def test_a_pocket_too_small_to_compress_still_separates_the_line(self):
+        run = self.rows[0.1]["runs"][1.0]
+        self.assertTrue(run["at_vapour"])
+        self.assertLess(abs(run["trough_head_m"] - self.case["p_vapour_m"]), 1e-9)
+
+    def test_the_pocket_has_a_worst_size_and_it_is_not_zero(self):
+        # half a litre is above the rigid peak, five litres is a third of it: the response is not
+        # monotone in the pocket size, which is the whole reason this is swept
+        self.assertGreater(self.rows[0.5]["runs"][1.0]["peak_rise_m"],
+                           1.03 * self.rigid["peak_rise_m"])
+        self.assertLess(self.rows[5.0]["runs"][1.0]["peak_rise_m"],
+                        0.45 * self.rigid["peak_rise_m"])
+
+    def test_the_gas_law_holds_at_every_step(self):
+        for volume_l in (0.5, 5.0):
+            for n in (1.0, 1.4):
+                run = self.rows[volume_l]["runs"][n]
+                self.assertLess(run["gas_spread"], 1e-12, "p V^n drifted at %g L, n = %g"
+                                % (volume_l, n))
+
+    def test_the_water_that_entered_is_the_volume_the_gas_lost(self):
+        for volume_l in (1.0, 5.0, 20.0):
+            run = self.rows[volume_l]["runs"][1.0]
+            self.assertFalse(run["at_vapour"])
+            self.assertLess(abs(run["volume_error_m3"]), 1e-9,
+                            "the flow integral and the gas volume disagree at %g L" % volume_l)
+
+    def test_the_peak_is_the_air_chamber_energy_balance_when_the_column_is_rigid(self):
+        # the closed form the boundary condition has to reproduce: kinetic energy into the gas
+        rows = airpocket.energy_check()
+        self.assertGreater(len(rows), 5)
+        worst = max(abs(r["error_pct"]) for r in rows)
+        self.assertLess(worst, 3.0, "characteristics and the energy balance differ by %.2f%%"
+                        % worst)
+
+    def test_the_pocket_period_is_the_oscillator_the_run_has_to_be_long_enough_for(self):
+        # four periods of the slowest pocket, which is why a run timed on 2L/a alone reports the
+        # first swing as the peak
+        for volume_l in (5.0, 20.0):
+            run = airpocket.run(self.LENGTH, self.D, self.Q0, self.HEAD_RES, self.a, volume_l)
+            period = airpocket.pocket_period_s(self.LENGTH, volume_l / 1000.0,
+                                               run["trace"][0][1])
+            self.assertGreater(run["trace"][-1][0], 3.5 * period,
+                               "the run stopped before the pocket had finished swinging")
+
+    def test_the_readme_quotes_the_pocket_tables_it_measured(self):
+        text = (pathlib.Path(__file__).resolve().parent.parent / "README.md").read_text()
+        self.assertIn(airpocket.markdown(self.case), text)
+        self.assertIn(airpocket.markdown_exponent(self.case), text)
+        self.assertIn(airpocket.markdown_energy(self.case["energy_rows"]), text)
+
+
 class TestTheStatedCounts(unittest.TestCase):
     """The README quotes how many checks this suite runs, and it went stale once.
 
@@ -536,6 +611,20 @@ class TestTheStatedCounts(unittest.TestCase):
         self.assertEqual(int(layout.group(1)), counted,
                          "the layout block says %s, this file defines %d"
                          % (layout.group(1), counted))
+
+    def test_the_layout_states_the_number_of_modules_in_the_package(self):
+        # the same drift, one directory over: it said "the four modules" while there were eight
+        root = pathlib.Path(__file__).resolve().parent.parent
+        text = (root / "README.md").read_text()
+        modules = [p for p in (root / "fluidlab").glob("*.py") if p.name != "__init__.py"]
+        stated = re.search(r"fluidlab/\s+the (\w+) modules", text)
+        self.assertIsNotNone(stated, "the layout block does not state a module count")
+        words = {"four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9,
+                 "ten": 10, "eleven": 11, "twelve": 12}
+        self.assertIn(stated.group(1), words, "unrecognised number word %r" % stated.group(1))
+        self.assertEqual(words[stated.group(1)], len(modules),
+                         "the layout says %s modules, the package has %d"
+                         % (stated.group(1), len(modules)))
 
 
 class TestWater(unittest.TestCase):

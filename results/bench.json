@@ -1024,6 +1024,352 @@
       }
     ]
   },
+  "air_pocket": {
+    "d": 0.1023,
+    "length_m": 180.0,
+    "q0": 0.005,
+    "head_res_m": 30.0,
+    "wave_speed_m_s": 1299.7716617716876,
+    "close_s": 0.02,
+    "n_reaches": 320,
+    "dt_s": 0.00043276832119363927,
+    "dx_m": 0.5625,
+    "rigid_peak_rise_m": 81.32381242263503,
+    "rigid_trough_head_m": -49.92028146875301,
+    "rigid_joukowsky_rise_m": 80.62602409777935,
+    "head_steady_m": 29.283720851993785,
+    "p_vapour_m": 0.24,
+    "polytropic": [
+      1.0,
+      1.4
+    ],
+    "rows": [
+      {
+        "volume_l": 0.0,
+        "runs": {},
+        "rigid": true,
+        "period_s": null,
+        "steps_per_period": null
+      },
+      {
+        "volume_l": 0.1,
+        "runs": {
+          "1.0": {
+            "peak_rise_m": 81.28178427627441,
+            "fraction_of_rigid": 0.9994831999987629,
+            "trough_head_m": 0.24,
+            "trough_drop_m": 29.043720851993786,
+            "at_vapour": true,
+            "volume_min_l": 0.03277853402123287,
+            "gas_spread": 4.3767876899457195e-16,
+            "volume_error_m3": -5.045140121315989e-07,
+            "period_s": 0.04275809967565917,
+            "steps_per_period": 98.80136225712174
+          },
+          "1.4": {
+            "peak_rise_m": 81.28740873555805,
+            "fraction_of_rigid": 0.9995523612827225,
+            "trough_head_m": 0.24,
+            "trough_drop_m": 29.043720851993786,
+            "at_vapour": true,
+            "volume_min_l": 0.045079396123327106,
+            "gas_spread": 6.806369388115884e-16,
+            "volume_error_m3": -1.1257118334988703e-06,
+            "period_s": 0.03613718986498935,
+            "steps_per_period": 83.5023916845799
+          }
+        },
+        "rigid": false,
+        "period_s": 0.04275809967565917,
+        "steps_per_period": 98.80136225712174
+      },
+      {
+        "volume_l": 0.25,
+        "runs": {
+          "1.0": {
+            "peak_rise_m": 81.22922309809437,
+            "fraction_of_rigid": 0.9988368803463236,
+            "trough_head_m": 0.24,
+            "trough_drop_m": 29.043720851993786,
+            "at_vapour": true,
+            "volume_min_l": 0.08198197181224579,
+            "gas_spread": 3.501430151956576e-16,
+            "volume_error_m3": -1.0346592145310703e-07,
+            "period_s": 0.06760649169779491,
+            "steps_per_period": 156.21867032994967
+          },
+          "1.4": {
+            "peak_rise_m": 81.24217659998413,
+            "fraction_of_rigid": 0.9989961633595503,
+            "trough_head_m": 0.24,
+            "trough_drop_m": 29.043720851993786,
+            "at_vapour": true,
+            "volume_min_l": 0.11272861141853094,
+            "gas_spread": 7.548479747170519e-16,
+            "volume_error_m3": -3.627037354759881e-07,
+            "period_s": 0.05713791410565949,
+            "steps_per_period": 132.02887389738842
+          }
+        },
+        "rigid": false,
+        "period_s": 0.06760649169779491,
+        "steps_per_period": 156.21867032994967
+      },
+      {
+        "volume_l": 0.5,
+        "runs": {
+          "1.0": {
+            "peak_rise_m": 86.00938234356354,
+            "fraction_of_rigid": 1.0576162108163092,
+            "trough_head_m": 1.1045966686437936,
+            "trough_drop_m": 28.17912418334999,
+            "at_vapour": false,
+            "volume_min_l": 0.15772589244269647,
+            "gas_spread": 5.252145227934863e-16,
+            "volume_error_m3": 1.5178830414797062e-18,
+            "period_s": 0.0956100174634856,
+            "steps_per_period": 220.92656227650625
+          },
+          "1.4": {
+            "peak_rise_m": 81.16445914262462,
+            "fraction_of_rigid": 0.9980405089817695,
+            "trough_head_m": 0.24,
+            "trough_drop_m": 29.043720851993786,
+            "at_vapour": true,
+            "volume_min_l": 0.22556082078328923,
+            "gas_spread": 6.864813482852747e-16,
+            "volume_error_m3": -8.853489752918631e-08,
+            "period_s": 0.08080521305393264,
+            "steps_per_period": 186.71702409053384
+          }
+        },
+        "rigid": false,
+        "period_s": 0.0956100174634856,
+        "steps_per_period": 220.92656227650625
+      },
+      {
+        "volume_l": 1.0,
+        "runs": {
+          "1.0": {
+            "peak_rise_m": 77.77100869039495,
+            "fraction_of_rigid": 0.9563128728670962,
+            "trough_head_m": 5.255992721974236,
+            "trough_drop_m": 24.027728130019547,
+            "at_vapour": false,
+            "volume_min_l": 0.3375870908944911,
+            "gas_spread": 3.501430151956576e-16,
+            "volume_error_m3": 3.5914196963582334e-18,
+            "period_s": 0.13521298339558982,
+            "steps_per_period": 312.43734065989935
+          },
+          "1.4": {
+            "peak_rise_m": 79.43263270698344,
+            "fraction_of_rigid": 0.9767450681502333,
+            "trough_head_m": 1.742578785623131,
+            "trough_drop_m": 27.541142066370654,
+            "at_vapour": false,
+            "volume_min_l": 0.45579877635194127,
+            "gas_spread": 6.936741014642568e-16,
+            "volume_error_m3": -7.48099499014998e-18,
+            "period_s": 0.11427582821131899,
+            "steps_per_period": 264.05774779477684
+          }
+        },
+        "rigid": false,
+        "period_s": 0.13521298339558982,
+        "steps_per_period": 312.43734065989935
+      },
+      {
+        "volume_l": 2.0,
+        "runs": {
+          "1.0": {
+            "peak_rise_m": 55.59868374800546,
+            "fraction_of_rigid": 0.6836704046665004,
+            "trough_head_m": 9.634674815667958,
+            "trough_drop_m": 19.649046036325828,
+            "at_vapour": false,
+            "volume_min_l": 0.8323689829779058,
+            "gas_spread": 5.252145227934863e-16,
+            "volume_error_m3": -3.903127820947816e-18,
+            "period_s": 0.1912200349269712,
+            "steps_per_period": 441.8531245530125
+          },
+          "1.4": {
+            "peak_rise_m": 61.995929196828264,
+            "fraction_of_rigid": 0.7623342702459532,
+            "trough_head_m": 6.43726967459501,
+            "trough_drop_m": 22.846451177398777,
+            "at_vapour": false,
+            "volume_min_l": 1.0207589365037877,
+            "gas_spread": 7.885599955114416e-16,
+            "volume_error_m3": 2.3852447794681098e-18,
+            "period_s": 0.16161042610786527,
+            "steps_per_period": 373.4340481810677
+          }
+        },
+        "rigid": false,
+        "period_s": 0.1912200349269712,
+        "steps_per_period": 441.8531245530125
+      },
+      {
+        "volume_l": 5.0,
+        "runs": {
+          "1.0": {
+            "peak_rise_m": 30.579864681540393,
+            "fraction_of_rigid": 0.37602596054669263,
+            "trough_head_m": 21.246817187719557,
+            "trough_drop_m": 8.036903664274227,
+            "at_vapour": false,
+            "volume_min_l": 2.8223964922076905,
+            "gas_spread": 2.801144121565261e-16,
+            "volume_error_m3": -1.951563910473908e-17,
+            "period_s": 0.30234542231308914,
+            "steps_per_period": 698.6311324247939
+          },
+          "1.4": {
+            "peak_rise_m": 35.40967465686153,
+            "fraction_of_rigid": 0.43541582227896,
+            "trough_head_m": 14.900118463299142,
+            "trough_drop_m": 14.383602388694642,
+            "at_vapour": false,
+            "volume_min_l": 3.1691247071566777,
+            "gas_spread": 7.287817258762683e-16,
+            "volume_error_m3": -3.903127820947816e-18,
+            "period_s": 0.2555285200655975,
+            "steps_per_period": 590.4510740546164
+          }
+        },
+        "rigid": false,
+        "period_s": 0.30234542231308914,
+        "steps_per_period": 698.6311324247939
+      },
+      {
+        "volume_l": 20.0,
+        "runs": {
+          "1.0": {
+            "peak_rise_m": 12.924468557925273,
+            "fraction_of_rigid": 0.15892600424040104,
+            "trough_head_m": 29.283720851993785,
+            "trough_drop_m": 0.0,
+            "at_vapour": false,
+            "volume_min_l": 15.081928858171894,
+            "gas_spread": 2.801144121565261e-16,
+            "volume_error_m3": -4.336808689942018e-18,
+            "period_s": 0.6046908446261783,
+            "steps_per_period": 1397.2622648495878
+          },
+          "1.4": {
+            "peak_rise_m": 15.190366926537934,
+            "fraction_of_rigid": 0.1867886720262756,
+            "trough_head_m": 29.283720851993785,
+            "trough_drop_m": 0.0,
+            "at_vapour": false,
+            "volume_min_l": 15.86296668888976,
+            "gas_spread": 6.697202957327757e-16,
+            "volume_error_m3": -6.852157730108388e-17,
+            "period_s": 0.511057040131195,
+            "steps_per_period": 1180.9021481092327
+          }
+        },
+        "rigid": false,
+        "period_s": 0.6046908446261783,
+        "steps_per_period": 1397.2622648495878
+      }
+    ],
+    "energy_rows": [
+      {
+        "length_m": 10.0,
+        "volume_l": 5.0,
+        "round_trip_s": 0.015349971593034847,
+        "period_s": 0.07062815910494281,
+        "round_trip_over_period": 0.217335008976053,
+        "model_peak_m": 5.576324845723221,
+        "energy_peak_m": 5.579663111865813,
+        "error_pct": -0.05982917025030288
+      },
+      {
+        "length_m": 10.0,
+        "volume_l": 20.0,
+        "round_trip_s": 0.015349971593034847,
+        "period_s": 0.14125631820988563,
+        "round_trip_over_period": 0.1086675044880265,
+        "model_peak_m": 2.681458987092121,
+        "energy_peak_m": 2.669653090143335,
+        "error_pct": 0.44222588291995546
+      },
+      {
+        "length_m": 10.0,
+        "volume_l": 50.0,
+        "round_trip_s": 0.015349971593034847,
+        "period_s": 0.22334584971637855,
+        "round_trip_over_period": 0.06872736436574667,
+        "model_peak_m": 1.6758531885441883,
+        "energy_peak_m": 1.6618208563235868,
+        "error_pct": 0.8443950000510236
+      },
+      {
+        "length_m": 20.0,
+        "volume_l": 5.0,
+        "round_trip_s": 0.030699943186069695,
+        "period_s": 0.09988330049165492,
+        "round_trip_over_period": 0.3073581172724125,
+        "model_peak_m": 8.190431384925738,
+        "energy_peak_m": 8.187535174647657,
+        "error_pct": 0.03537340867918459
+      },
+      {
+        "length_m": 20.0,
+        "volume_l": 20.0,
+        "round_trip_s": 0.030699943186069695,
+        "period_s": 0.19976660098330984,
+        "round_trip_over_period": 0.15367905863620626,
+        "model_peak_m": 3.8695759660286413,
+        "energy_peak_m": 3.842408655623906,
+        "error_pct": 0.7070385489833741
+      },
+      {
+        "length_m": 20.0,
+        "volume_l": 50.0,
+        "round_trip_s": 0.030699943186069695,
+        "period_s": 0.31585872976864565,
+        "round_trip_over_period": 0.0971951707921963,
+        "model_peak_m": 2.4054321047926734,
+        "energy_peak_m": 2.3756377752335425,
+        "error_pct": 1.2541612980624617
+      },
+      {
+        "length_m": 40.0,
+        "volume_l": 5.0,
+        "round_trip_s": 0.06139988637213939,
+        "period_s": 0.14125631820988563,
+        "round_trip_over_period": 0.434670017952106,
+        "model_peak_m": 12.217432780181646,
+        "energy_peak_m": 12.215093157797362,
+        "error_pct": 0.01915353697314881
+      },
+      {
+        "length_m": 40.0,
+        "volume_l": 20.0,
+        "round_trip_s": 0.06139988637213939,
+        "period_s": 0.28251263641977126,
+        "round_trip_over_period": 0.217335008976053,
+        "model_peak_m": 5.62970684450238,
+        "energy_peak_m": 5.571242080532329,
+        "error_pct": 1.049402684804246
+      },
+      {
+        "length_m": 40.0,
+        "volume_l": 50.0,
+        "round_trip_s": 0.06139988637213939,
+        "period_s": 0.4466916994327571,
+        "round_trip_over_period": 0.13745472873149334,
+        "model_peak_m": 3.472947864332049,
+        "energy_peak_m": 3.4107537270351784,
+        "error_pct": 1.8234719441597935
+      }
+    ],
+    "label": "DN100"
+  },
   "drain": [
     {
       "case": "the bracket's tank",
@@ -1137,6 +1483,30 @@
       "measured": 1.6038165271668936e-09,
       "unit": "%",
       "how": "tau from Hagen-Poiseuille, 3000 s of drain at dt = 5 s"
+    },
+    {
+      "check": "pocket peak against the air-chamber energy balance",
+      "measured": 1.8234719441597935,
+      "unit": "%",
+      "how": "nine runs on 10, 20 and 40 m lines, where the column moves as one mass"
+    },
+    {
+      "check": "pocket gas law, p V^n against its initial value",
+      "measured": 7.885599955114416e-16,
+      "unit": "-",
+      "how": "worst relative spread over every step of every pocket run"
+    },
+    {
+      "check": "pocket volume balance, flow integral against volume change",
+      "measured": 6.852157730108388e-17,
+      "unit": "m3",
+      "how": "integral of q_in - q_out against the gas volume it displaced, on the runs that never reach vapour"
+    },
+    {
+      "check": "a vanishing pocket against the rigid valve",
+      "measured": 0.04202814636062158,
+      "unit": "m",
+      "how": "0.1 L against no pocket at all, on the same closure"
     },
     {
       "check": "water table at 20 C against the shipped WATER_20C",
