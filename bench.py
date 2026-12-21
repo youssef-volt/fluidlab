@@ -1029,6 +1029,101 @@ def md_network(nc: dict) -> str:
     return "\n".join(lines)
 
 
+
+# --------------------------------------------------------------------------
+# a second reservoir, which the solver has no way to hold
+# --------------------------------------------------------------------------
+
+TWO_SOURCE_A_HEAD = 20.0
+TWO_SOURCE_DEMAND = 6.0e-3
+TWO_SOURCE_HEADS_B = (0.0, 5.0, 10.0, 15.0, 19.0)
+
+
+def _flow_for_head(dh: float, pipe, fluid=fluids.WATER_20C) -> float:
+    """The flow a pipe passes when its two ends differ by dh metres, by bisection on q."""
+    if dh == 0.0:
+        return 0.0
+    sign = 1.0 if dh > 0.0 else -1.0
+
+    def loss(q):                       # positive q, positive loss, so the bisection has one sign
+        return -pipe.head_change(q, fluid)
+
+    lo, hi = 0.0, 1.0
+    while loss(hi) < abs(dh):
+        hi *= 2.0
+        if hi > 10.0:
+            break
+    for _ in range(200):
+        mid = 0.5 * (lo + hi)
+        if loss(mid) < abs(dh):
+            lo = mid
+        else:
+            hi = mid
+    return sign * 0.5 * (lo + hi)
+
+
+def _two_reservoir_junction(head_a, head_b, demand, pipe_a, pipe_b):
+    """The junction head at which two reservoirs together pass exactly the demand.
+
+    Two fixed heads and one unknown is a single scalar equation, and the flow into the junction is
+    monotone in the junction head, so bisection settles it without a solver.
+    """
+    def balance(hj):
+        return (_flow_for_head(head_a - hj, pipe_a) + _flow_for_head(head_b - hj, pipe_b)
+                - demand)
+    lo, hi = min(head_a, head_b) - 50.0, max(head_a, head_b) + 50.0
+    for _ in range(300):
+        mid = 0.5 * (lo + hi)
+        if balance(mid) > 0.0:
+            lo = mid
+        else:
+            hi = mid
+    hj = 0.5 * (lo + hi)
+    return hj, _flow_for_head(head_a - hj, pipe_a), _flow_for_head(head_b - hj, pipe_b)
+
+
+def two_source_case() -> dict:
+    """What the single-source assumption costs on a line that has two reservoirs on it.
+
+    The Limits say the network solver assumes one fixed-head source. This is that assumption priced:
+    a junction fed from a 20 m reservoir and a second one at five heads, against the same junction
+    solved with only the first reservoir. The single-source model has to put the whole demand on
+    A-J, so it cannot see the second feed at all, and the head it reports is the head A-J needs to
+    pass the whole demand alone.
+    """
+    pipe_a = network.Pipe("A-J", "A", "J", 200.0, DN[80])
+    pipe_b = network.Pipe("B-J", "B", "J", 150.0, DN[65])
+    rows = []
+    for head_b in TWO_SOURCE_HEADS_B:
+        hj, qa, qb = _two_reservoir_junction(TWO_SOURCE_A_HEAD, head_b, TWO_SOURCE_DEMAND,
+                                             pipe_a, pipe_b)
+        single = network.Network(nodes={"A": 0.0, "J": TWO_SOURCE_DEMAND}, source="A",
+                                 source_head=TWO_SOURCE_A_HEAD, pipes=[pipe_a])
+        one = network.solve(single)
+        head_one = one["heads"]["J"]
+        rows.append({
+            "head_b_m": head_b,
+            "junction_head_m": hj,
+            "single_source_head_m": head_one,
+            "head_error_m": head_one - hj,
+            "q_b_lps": qb * 1000.0,
+            "share_from_b_pct": 100.0 * qb / TWO_SOURCE_DEMAND,
+            "continuity": one["continuity_residual"],
+        })
+    return {"head_a_m": TWO_SOURCE_A_HEAD, "demand_lps": TWO_SOURCE_DEMAND * 1000.0,
+            "rows": rows}
+
+
+def md_two_source(tc: dict) -> str:
+    lines = ["| second reservoir | junction head, both | junction head, one source |"
+             " error | flow from B | share of demand |",
+             "| ---: | ---: | ---: | ---: | ---: | ---: |"]
+    for r in tc["rows"]:
+        lines.append(f"| {r['head_b_m']:.0f} m | {r['junction_head_m']:.2f} m |"
+                     f" {r['single_source_head_m']:.2f} m | {r['head_error_m']:+.2f} m |"
+                     f" {r['q_b_lps']:.2f} L/s | {r['share_from_b_pct']:.1f}% |")
+    return "\n".join(lines)
+
 def md_verification(rows: list) -> str:
     lines = ["| Check | Measured | Unit | How it was measured |", "| --- | ---: | --- | --- |"]
     for r in rows:
@@ -1072,6 +1167,7 @@ def write_docs(data: dict) -> None:
     op = data["pump"]["op"]
     hm = data["hammer"]
     pl = data["placement"]
+    ts = data["two_source"]
     html = f"""<!doctype html>
 <html lang="en">
 <head>
@@ -1149,6 +1245,19 @@ to {data['network']['loop_residual']:.1e} m in {data['network']['iterations']} p
 <figure><img src="{images['network.png']}" alt="Looped network with flows and heads">
 <figcaption>Flow direction and magnitude on every pipe, head at every node, from the source at 0 m.</figcaption></figure>
 
+<h2>A second reservoir</h2>
+<p>The network above has one fixed-head source, and the solver has one source slot. This is what that
+costs on a line that really has two: 6 L/s at a junction through 200 m of DN80 from a 20 m reservoir,
+with a second reservoir on 150 m of DN65. Solved exactly by bisection on the junction head, against
+the only thing the package can do - put the whole demand on the main.
+<strong>{ts['rows'][0]['junction_head_m']:.1f} m against {ts['rows'][0]['single_source_head_m']:.1f} m
+with the second reservoir at ground level</strong>, where it is a sink taking
+{abs(ts['rows'][0]['q_b_lps']):.1f} L/s and the model cannot see it at all.</p>
+<table>
+<tr><th>Second reservoir</th><th class="num">Junction head, both</th><th class="num">Junction head, one source</th><th class="num">Flow from B</th></tr>
+{''.join(f'<tr><td>{r["head_b_m"]:.0f} m</td><td class="num">{r["junction_head_m"]:.2f} m</td><td class="num">{r["single_source_head_m"]:.2f} m</td><td class="num">{r["q_b_lps"]:+.2f} L/s</td></tr>' for r in ts['rows'])}
+</table>
+
 <h2>Filling a tank</h2>
 <figure><img src="{images['tank.png']}" alt="Tank filling and a laminar drain">
 <figcaption>Left: the same pump filling a 2 m tank through 60 m of DN50, solved at each level.
@@ -1193,6 +1302,7 @@ def main() -> None:
     pt = pump_table_case()
     tm = temperature_case()
     inertia = inertia_case()
+    two = two_source_case()
     drain = drain_case()
     checks = verification(fr, pc, nc, tc, hc)
     data = {"friction": fr, "sizing": sc, "pump": pc, "network": nc,
@@ -1207,6 +1317,7 @@ def main() -> None:
             "k_sweep": ks,
             "temperature": tm,
             "inertia": inertia,
+            "two_source": two,
             "drain": drain,
             "verification": checks}
     (RES / "bench.json").write_text(json.dumps(data, indent=2))
@@ -1222,6 +1333,7 @@ def main() -> None:
     replace_block(readme, "sizing", md_sizing(sc))
     replace_block(readme, "pump", md_pump(pc))
     replace_block(readme, "network", md_network(nc))
+    replace_block(readme, "two_source", md_two_source(two))
     replace_block(readme, "transient", md_transient(tc))
     replace_block(readme, "inertia", md_inertia(inertia))
     replace_block(readme, "drain", md_drain(drain))

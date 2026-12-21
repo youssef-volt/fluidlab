@@ -742,3 +742,42 @@ class TestSwitchPlacement(unittest.TestCase):
         import bench
         text = (pathlib.Path(__file__).resolve().parent.parent / "README.md").read_text()
         self.assertIn(bench.md_placement(self.case), text)
+
+class TestSecondReservoir(unittest.TestCase):
+    """The solver holds one fixed head, and the Limits say so. This is what that costs."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.case = bench.two_source_case()
+        cls.rows = {r["head_b_m"]: r for r in cls.case["rows"]}
+
+    def test_the_exact_solution_agrees_with_the_solver_when_the_second_reservoir_is_inert(self):
+        # the single-source answer is right exactly when B's head equals that answer, and then B
+        # passes nothing - so the two solutions have to meet there
+        one = self.rows[19.0]["single_source_head_m"]
+        pipe_a = network.Pipe("A-J", "A", "J", 200.0, bench.DN[80])
+        pipe_b = network.Pipe("B-J", "B", "J", 150.0, bench.DN[65])
+        hj, qa, qb = bench._two_reservoir_junction(20.0, one, 6.0e-3, pipe_a, pipe_b)
+        self.assertAlmostEqual(hj, one, places=6)
+        self.assertAlmostEqual(qb, 0.0, places=9)
+        self.assertAlmostEqual(qa, 6.0e-3, places=9)
+
+    def test_a_low_second_reservoir_drains_the_line_and_the_model_cannot_see_it(self):
+        row = self.rows[0.0]
+        self.assertLess(row["q_b_lps"], -5.0)                 # it is a sink, not a source
+        self.assertGreater(row["head_error_m"], 10.0)          # head the line does not have
+        self.assertLess(row["junction_head_m"], 7.0)
+
+    def test_a_high_second_reservoir_supplies_the_line_and_the_model_still_misses(self):
+        row = self.rows[19.0]
+        self.assertGreater(row["q_b_lps"], 1.5)
+        self.assertLess(row["head_error_m"], -1.0)             # now the model is the low one
+
+    def test_the_single_source_solve_is_a_solution_of_the_problem_it_was_given(self):
+        self.assertLess(max(abs(r["continuity"]) for r in self.case["rows"]), 1e-12)
+
+    def test_the_readme_quotes_the_two_reservoir_table(self):
+        root = pathlib.Path(__file__).resolve().parent.parent
+        text = (root / "README.md").read_text()
+        for line in bench.md_two_source(self.case).splitlines():
+            self.assertIn(line, text)

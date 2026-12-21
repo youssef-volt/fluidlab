@@ -973,6 +973,57 @@
       "diff_pct": 94.42829726857403
     }
   ],
+  "two_source": {
+    "head_a_m": 20.0,
+    "demand_lps": 6.0,
+    "rows": [
+      {
+        "head_b_m": 0.0,
+        "junction_head_m": 6.205917530126639,
+        "single_source_head_m": 16.238903143907784,
+        "head_error_m": 10.032985613781145,
+        "q_b_lps": -5.925390202329353,
+        "share_from_b_pct": -98.75650337215589,
+        "continuity": 0.0
+      },
+      {
+        "head_b_m": 5.0,
+        "junction_head_m": 8.910861090804922,
+        "single_source_head_m": 16.238903143907784,
+        "head_error_m": 7.3280420531028625,
+        "q_b_lps": -4.636258454084714,
+        "share_from_b_pct": -77.27097423474522,
+        "continuity": 0.0
+      },
+      {
+        "head_b_m": 10.0,
+        "junction_head_m": 11.811887721796872,
+        "single_source_head_m": 16.238903143907784,
+        "head_error_m": 4.427015422110912,
+        "q_b_lps": -3.0673583756108957,
+        "share_from_b_pct": -51.122639593514926,
+        "continuity": 0.0
+      },
+      {
+        "head_b_m": 15.0,
+        "junction_head_m": 15.176847615455138,
+        "single_source_head_m": 16.238903143907784,
+        "head_error_m": 1.062055528452646,
+        "q_b_lps": -0.8506378601167597,
+        "share_from_b_pct": -14.177297668612661,
+        "continuity": 0.0
+      },
+      {
+        "head_b_m": 19.0,
+        "junction_head_m": 18.201331520599346,
+        "single_source_head_m": 16.238903143907784,
+        "head_error_m": -1.9624283766915624,
+        "q_b_lps": 1.9639231044034957,
+        "share_from_b_pct": 32.73205174005826,
+        "continuity": 0.0
+      }
+    ]
+  },
   "drain": [
     {
       "case": "the bracket's tank",
