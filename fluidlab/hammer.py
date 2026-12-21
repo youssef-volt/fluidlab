@@ -112,6 +112,14 @@ def run(length_m: float, d: float, q0: float, head_res_m: float, wave_speed: flo
     trace: list[tuple[float, float, float]] = [(0.0, head[-1], flow[-1])]
     min_head = head[-1]
     limited_steps = 0
+    #: how far apart the two characteristics are at a limited node, in m^3/s: the head is held at
+    #: vapour and the flow keeps the value the unconstrained solution gave it, so neither the C+ nor
+    #: the C- relation holds there, and the gap between the flows they would each demand is the flux
+    #: a cavity model would have to route. ``cavity_volume`` is that gap integrated over the run,
+    #: which is a measure of the inconsistency rather than a cavity volume: the gap is signed, and
+    #: the flow the model keeps sits between the two characteristics rather than outside them.
+    cavity_volume = 0.0
+    cavity_peak_rate = 0.0
 
     for step in range(1, steps + 1):
         t = step * dt
@@ -137,6 +145,11 @@ def run(length_m: float, d: float, q0: float, head_res_m: float, wave_speed: flo
                 # where the unconstrained characteristics put it
                 new_h[i] = p_vapour_m
                 limited_steps += 1
+                q_plus = (cp[i] - p_vapour_m) / bp
+                q_minus = (p_vapour_m - cm[i]) / bp
+                gap = abs(q_plus - q_minus)
+                cavity_volume += gap * dt
+                cavity_peak_rate = max(cavity_peak_rate, gap)
         # valve: the closure schedule sets the flow, so only C+ is used
         frac = 0.0 if close_s <= 0.0 else min(max((t - dt) / close_s, 0.0), 1.0)
         q_valve = q0 * (1.0 - frac)
@@ -194,6 +207,8 @@ def run(length_m: float, d: float, q0: float, head_res_m: float, wave_speed: flo
         "min_head_m": min_head, "period_s": period,
         "vapour_limit": vapour_limit, "p_vapour_m": p_vapour_m,
         "vapour_limited_node_steps": limited_steps,
+        "cavity_volume_m3": cavity_volume,
+        "cavity_peak_rate_m3_s": cavity_peak_rate,
         "air_pocket_m3": pocket, "polytropic_n": polytropic_n,
         "pocket_volume_end_m3": pocket_vol,
         "pocket_volume_max_m3": pocket_vol_max,
@@ -328,5 +343,7 @@ def closure_sweep(length_m: float, d: float, q0: float, head_res_m: float,
             "cavitation_risk": rep["cavitation_risk"], "fast": close_s <= critical,
             "trough_limited_m": limited["min_head_m"],
             "vapour_limited": limited["vapour_limited"],
+            "cavity_ml": 1.0e6 * limited["cavity_volume_m3"],
+            "cavity_peak_lps": 1.0e3 * limited["cavity_peak_rate_m3_s"],
         })
     return rows

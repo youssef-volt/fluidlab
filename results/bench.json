@@ -645,7 +645,9 @@
         "cavitation_risk": true,
         "fast": true,
         "trough_limited_m": 0.24,
-        "vapour_limited": true
+        "vapour_limited": true,
+        "cavity_ml": 1448.047682036723,
+        "cavity_peak_lps": 1.7165679931582065
       },
       {
         "close_s": 0.05,
@@ -658,7 +660,9 @@
         "cavitation_risk": true,
         "fast": true,
         "trough_limited_m": 0.24,
-        "vapour_limited": true
+        "vapour_limited": true,
+        "cavity_ml": 1368.3816355332558,
+        "cavity_peak_lps": 0.6871643977788433
       },
       {
         "close_s": 0.2,
@@ -671,7 +675,9 @@
         "cavitation_risk": true,
         "fast": true,
         "trough_limited_m": 0.24,
-        "vapour_limited": true
+        "vapour_limited": true,
+        "cavity_ml": 832.9674776708733,
+        "cavity_peak_lps": 0.17244061924926288
       },
       {
         "close_s": 0.5,
@@ -684,7 +690,9 @@
         "cavitation_risk": false,
         "fast": false,
         "trough_limited_m": 20.92793064556896,
-        "vapour_limited": false
+        "vapour_limited": false,
+        "cavity_ml": 0.0,
+        "cavity_peak_lps": 0.0
       },
       {
         "close_s": 1.0,
@@ -697,7 +705,9 @@
         "cavitation_risk": false,
         "fast": false,
         "trough_limited_m": 21.11207563597015,
-        "vapour_limited": false
+        "vapour_limited": false,
+        "cavity_ml": 0.0,
+        "cavity_peak_lps": 0.0
       },
       {
         "close_s": 2.0,
@@ -710,7 +720,9 @@
         "cavitation_risk": false,
         "fast": false,
         "trough_limited_m": 21.460250035233813,
-        "vapour_limited": false
+        "vapour_limited": false,
+        "cavity_ml": 0.0,
+        "cavity_peak_lps": 0.0
       }
     ],
     "peak_rise_m": 81.32021040446162,

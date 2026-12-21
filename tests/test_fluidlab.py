@@ -415,6 +415,24 @@ class WaterHammerTest(unittest.TestCase):
         # the peak is set before the trough, so a limit on the trough must not move it
         self.assertAlmostEqual(limited["peak_rise_m"], free["peak_rise_m"], delta=1e-9)
 
+    def test_the_characteristic_gap_is_zero_unless_the_limit_binds(self):
+        fast = hammer.run(self.L, self.D, 5e-3, 30.0, self.a, close_s=0.02, n_reaches=80,
+                          vapour_limit=True)
+        slow = hammer.run(self.L, self.D, 5e-3, 30.0, self.a, close_s=0.5, n_reaches=80,
+                          vapour_limit=True)
+        self.assertGreater(fast["cavity_peak_rate_m3_s"], 0.0)
+        self.assertEqual(slow["cavity_peak_rate_m3_s"], 0.0)
+        self.assertEqual(slow["cavity_volume_m3"], 0.0)
+
+    def test_a_faster_closure_leaves_the_two_characteristics_further_apart(self):
+        fast = hammer.run(self.L, self.D, 5e-3, 30.0, self.a, close_s=0.02, n_reaches=80,
+                          vapour_limit=True)
+        slower = hammer.run(self.L, self.D, 5e-3, 30.0, self.a, close_s=0.2, n_reaches=80,
+                            vapour_limit=True)
+        self.assertGreater(fast["cavity_peak_rate_m3_s"], 2.0 * slower["cavity_peak_rate_m3_s"])
+        # and the gap is a fraction of the line's own flow, not a rounding artefact
+        self.assertGreater(fast["cavity_peak_rate_m3_s"] / 5e-3, 0.2)
+
     def test_the_vapour_limit_does_nothing_to_a_closure_that_does_not_separate(self):
         free = hammer.run(self.L, self.D, 5e-3, 30.0, self.a, close_s=0.5, n_reaches=80)
         limited = hammer.run(self.L, self.D, 5e-3, 30.0, self.a, close_s=0.5, n_reaches=80,

@@ -925,13 +925,15 @@ def hammer_case() -> dict:
 
 def md_hammer(hc: dict) -> str:
     lines = ["| Closure (s) | Peak rise (m) | Joukowsky bound (m) | The rule (m) | Rule error |"
-             " Trough drop (m) | Trough with the vapour limit (m) | Below vapour |",
-             "| ---: | ---: | ---: | ---: | ---: | ---: | ---: | :---: |"]
+             " Trough drop (m) | Trough with the vapour limit (m) | Below vapour"
+             " | Characteristic gap at a limited node (L/s) |",
+             "| ---: | ---: | ---: | ---: | ---: | ---: | ---: | :---: | ---: |"]
     for r in hc["rows"]:
         lines.append(f"| {r['close_s']:.2f} | {r['peak_rise_m']:.1f} | {r['joukowsky_rise_m']:.1f}"
                      f" | {r['rule_rise_m']:.1f} | {r['rule_error_pct']:+.1f}%"
                      f" | {r['trough_drop_m']:.1f} | {r['trough_limited_m']:.2f}"
-                     f" | {'yes' if r['cavitation_risk'] else 'no'} |")
+                     f" | {'yes' if r['cavitation_risk'] else 'no'}"
+                     f" | {r['cavity_peak_lps']:.3f} |")
     return "\n".join(lines)
 
 
