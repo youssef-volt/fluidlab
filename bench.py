@@ -400,6 +400,40 @@ def inertia_case() -> dict:
     return rows
 
 
+def two_source_rows(heads_second=(4.0, 7.0, 12.0)):
+    """A second fixed-head source on the same network, which the solver did not have.
+
+    The Limits say the network solver assumes one fixed-head source. The way to keep the solver is to
+    swap which quantity is unknown: the second source is an injection, and the injection is adjusted
+    until the head it produces is the head it has. The check is a line between two reservoirs, where
+    the flow is the closed form the package already carries.
+    """
+    from fluidlab import network as nw
+    rows = []
+    for head_b in heads_second:
+        pipes = [nw.Pipe("a-j", "a", "j", 200.0, 0.05), nw.Pipe("j-b", "j", "b", 150.0, 0.04)]
+        net = nw.Network(nodes={"a": 0.0, "j": 0.002, "b": 0.0}, source="a", source_head=10.0,
+                         pipes=pipes)
+        res = nw.solve_extra_sources(net, {"b": head_b})
+        rows.append({"second_head_m": head_b, "converged": res["source_converged"],
+                     "injection_m3_s": res["injections"]["b"],
+                     "junction_head_m": res["heads"]["j"],
+                     "a_to_j_m3_s": res["pipes"][0]["q"],
+                     "j_to_b_m3_s": res["pipes"][1]["q"],
+                     "feeds": "supplies" if res["injections"]["b"] > 0 else "absorbs"})
+    return rows
+
+
+def md_second_source(rows) -> str:
+    lines = ["| second source head | what it does | injection | junction head | A to J | J to B |",
+             "| ---: | --- | ---: | ---: | ---: | ---: |"]
+    for r in rows:
+        lines.append("| %.1f m | %s | %+.4f L/s | %.2f m | %.4f L/s | %.4f L/s |" % (
+            r["second_head_m"], r["feeds"], 1000.0 * r["injection_m3_s"], r["junction_head_m"],
+            1000.0 * r["a_to_j_m3_s"], 1000.0 * r["j_to_b_m3_s"]))
+    return "\n".join(lines)
+
+
 def drain_case() -> dict:
     """The same assumption on the draining side, timed to a stated level rather than to empty.
 

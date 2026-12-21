@@ -118,6 +118,67 @@ def solve_pdd(net: Network, emitters: dict, iterations: int = 80, tol: float = 1
     return result
 
 
+def solve_extra_sources(net: Network, extra: dict, iterations: int = 40,
+                        tol: float = 1e-10) -> dict:
+    """A network with more than one fixed-head node, solved by what the second source injects.
+
+    The Limits say the network solver assumes one fixed-head source, and it does: ``solve`` takes a
+    single ``source`` and holds its head. A second reservoir or a second pump discharge is a node
+    whose head is known and whose flow is not, which is the opposite of every other node. The way to
+    keep one solver is to swap which one is unknown: treat the second source as an injection, solve,
+    and adjust the injection until the head it produces is the head it actually has. The head at a
+    node rises monotonically with what is injected there, so a secant on that one number converges,
+    and every solve in the loop is the solver the package already had.
+
+    ``extra`` maps a node name to the head held there, in metres, on the same datum as the primary
+    source. The returned ``injections`` are the flows the extra sources supply, positive into the
+    network.
+    """
+    import copy
+    if not extra:
+        out = solve(net, max_iter=500)
+        out["injections"] = {}
+        return out
+    for name in extra:
+        if name not in net.nodes:
+            raise ValueError(f"extra source {name!r} is not a node")
+        if name == net.source:
+            raise ValueError("an extra source cannot be the network's own source")
+    work = copy.deepcopy(net)
+    base = dict(work.nodes)
+    # bisection on each injection: the head at a node rises monotonically with what is injected there,
+    # so a bracket on the flow always holds the answer and needs no slope estimate
+    lo = {name: -0.05 for name in extra}
+    hi = {name: 0.05 for name in extra}
+    guess = {name: 0.0 for name in extra}
+    history = []
+    for _ in range(iterations):
+        for name, q in guess.items():
+            work.nodes[name] = base[name] - q          # an injection is a negative demand
+        res = solve(work, max_iter=500)
+        heads = res["heads"]
+        worst = 0.0
+        for name, target in extra.items():
+            error = heads[name] - target
+            worst = max(worst, abs(error))
+            if error < 0.0:
+                lo[name] = guess[name]                 # too little injected: the head is low
+            else:
+                hi[name] = guess[name]
+            guess[name] = 0.5 * (lo[name] + hi[name])
+        history.append({"max_head_error_m": worst, "injections": dict(guess)})
+        if worst < tol:
+            break
+    for name, q in guess.items():
+        work.nodes[name] = base[name] - q
+    res = solve(work, max_iter=500)
+    res["injections"] = dict(guess)
+    res["extra_sources"] = dict(extra)
+    res["source_history"] = history
+    res["source_converged"] = bool(history and history[-1]["max_head_error_m"] < 1e-4)
+    return res
+
+
 def solve(net: Network, tol: float = 1e-12, max_iter: int = 500) -> dict:
     names = set(net.nodes)
     if net.source not in names:

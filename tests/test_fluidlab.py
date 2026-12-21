@@ -528,6 +528,43 @@ class TestUnsteadyFriction(unittest.TestCase):
         self.assertIn("dissipative half of unsteady friction", text)
 
 
+
+
+class SecondSourceTest(unittest.TestCase):
+    """A second fixed-head source, which the network solver did not have."""
+
+    def test_a_line_between_two_reservoirs_is_the_closed_form(self):
+        from fluidlab import network as nw, fluids as fl
+        pipe = nw.Pipe("p", "a", "b", 200.0, 0.05)
+        net = nw.Network(nodes={"a": 0.0, "b": 0.0}, source="a", source_head=10.0, pipes=[pipe])
+        res = nw.solve_extra_sources(net, {"b": 4.0})
+        self.assertTrue(res["source_converged"])
+        self.assertAlmostEqual(res["injections"]["b"], -fl.fixed_head_flow(6.0, 0.05, 200.0)["q"],
+                               places=9)
+        self.assertAlmostEqual(res["heads"]["b"], 4.0, places=6)
+
+    def test_the_second_source_supplies_above_the_junction_and_absorbs_below_it(self):
+        rows = bench.two_source_rows()
+        self.assertEqual([r["feeds"] for r in rows], ["absorbs", "supplies", "supplies"])
+        # and the injection rises with the head it is held at
+        self.assertLess(rows[0]["injection_m3_s"], rows[1]["injection_m3_s"])
+        self.assertLess(rows[1]["injection_m3_s"], rows[2]["injection_m3_s"])
+
+    def test_the_junction_head_is_below_both_sources_because_it_has_a_demand(self):
+        # a draw-off can only lower the head: the junction sits below the higher source in every row,
+        # and below the lower one too wherever that source is supplying
+        for r in bench.two_source_rows():
+            self.assertLessEqual(r["junction_head_m"], max(10.0, r["second_head_m"]) + 1e-6)
+            if r["feeds"] == "supplies":
+                self.assertLessEqual(r["junction_head_m"], min(10.0, r["second_head_m"]) + 1e-6)
+
+    def test_the_readme_quotes_the_second_source_table(self):
+        readme = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                                   "README.md")).read()
+        for line in bench.md_second_source(bench.two_source_rows()).splitlines():
+            self.assertIn(line, readme, line)
+
+
 if __name__ == "__main__":
     unittest.main()
 
