@@ -1453,7 +1453,8 @@ def main() -> None:
     drain = drain_case()
     ap = air_pocket_case()
     checks = verification(fr, pc, nc, tc, hc, ap)
-    data = {"friction": fr, "sizing": sc, "pump": pc, "network": nc,
+    cm = hammer.cavity_mesh_rows()
+    data = {"cavity_mesh": cm, "friction": fr, "sizing": sc, "pump": pc, "network": nc,
             "transient": {k: v for k, v in tc.items() if not k.endswith("trace")},
             "transition": tr,
             "npsh": np_,
@@ -1492,6 +1493,7 @@ def main() -> None:
     replace_block(readme, "placement", md_placement(pl))
     replace_block(readme, "surge", md_surge(sg))
     replace_block(readme, "hammer", md_hammer(hc))
+    replace_block(readme, "cavity_mesh", hammer.cavity_mesh_markdown(cm))
     replace_block(readme, "air_pocket", md_air_pocket(ap))
     replace_block(readme, "air_pocket_exponent", md_air_pocket_exponent(ap))
     replace_block(readme, "air_pocket_energy", md_air_pocket_energy(ap))

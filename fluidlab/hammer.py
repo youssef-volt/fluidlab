@@ -237,6 +237,58 @@ def run(length_m: float, d: float, q0: float, head_res_m: float, wave_speed: flo
     return report
 
 
+def cavity_mesh_rows(n_reaches=(20, 40, 80, 160, 320), length_m: float = 120.0,
+                     d: float = 0.05, q0: float = 0.008, head_res_m: float = 60.0,
+                     wave_speed: float = 1000.0, close_s: float = 0.02,
+                     p_vapour_m: float = 0.24) -> list[dict]:
+    """How long the head at the valve spends below vapour pressure, as the mesh is refined.
+
+    The Limits say a discrete cavity model would not open one on this mesh, because on a fast closure
+    the head crosses vapour pressure inside a single time step and by then the flow at the node has
+    already reversed. That is a claim about one mesh, so this refines it: the number of steps below
+    vapour and the longest unbroken run of them, at five meshes a factor of two apart. A cavity model
+    needs a step in which the pipe is still delivering water at a node that has reached vapour; a run
+    of one step with a reversed flow is the case the claim describes, and a run of several steps with
+    the flow still positive would be a cavity this mesh can resolve and does not model.
+    """
+    area = _area(d)
+    rows = []
+    for n in n_reaches:
+        rep = run(length_m, d, q0, head_res_m, wave_speed, close_s=close_s, n_reaches=n,
+                  vapour_limit=False, p_vapour_m=p_vapour_m)
+        trace = rep["trace"]
+        below = [i for i, row in enumerate(trace) if row[1] < p_vapour_m]
+        longest = run_len = 0
+        for i in range(len(trace)):
+            if trace[i][1] < p_vapour_m:
+                run_len += 1
+                longest = max(longest, run_len)
+            else:
+                run_len = 0
+        first_q = trace[below[0]][2] if below else None
+        max_q = max((trace[i][2] for i in below), default=None)
+        rows.append({"reaches": n, "dt_s": rep["dt_s"], "steps": len(trace),
+                     "steps_below": len(below), "longest_run": longest,
+                     "first_flow_l_s": (1000.0 * first_q) if first_q is not None else None,
+                     "max_flow_below_l_s": (1000.0 * max_q) if max_q is not None else None,
+                     "share_below": (len(below) / len(trace)) if trace else 0.0,
+                     "min_head_m": rep["min_head_m"]})
+    return rows
+
+
+def cavity_mesh_markdown(rows) -> str:
+    out = ["| reaches | time step | steps below vapour | longest run | flow at the first one"
+           " | most flow while below |",
+           "| ---: | ---: | ---: | ---: | ---: | ---: |"]
+    for r in rows:
+        first = "-" if r["first_flow_l_s"] is None else "%+.2f L/s" % r["first_flow_l_s"]
+        most = "-" if r["max_flow_below_l_s"] is None else "%+.2f L/s" % r["max_flow_below_l_s"]
+        out.append("| %d | %.2f ms | %d of %d | %d | %s | %s |" % (
+            r["reaches"], 1000.0 * r["dt_s"], r["steps_below"], r["steps"], r["longest_run"],
+            first, most))
+    return "\n".join(out)
+
+
 #: the Brunone coefficients the sweep walks; 0 is the quasi-steady model every table uses
 UNSTEADY_KS = (0.0, 0.01, 0.02, 0.05)
 

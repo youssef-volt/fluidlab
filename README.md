@@ -20,7 +20,7 @@ Requires Python 3.10 or later.
 ```sh
 python -m pip install -r requirements.txt
 python bench.py                                  # figures, tables, docs/index.html
-python -m unittest discover -s tests -v          # 102 checks
+python -m unittest discover -s tests -v          # 105 checks
 ```
 
 The check that these are the numbers the current code produces: clone the repository, run the
@@ -432,6 +432,43 @@ that says the boundary is the classical one rather than something that looks pla
 the gas law, the continuity sign or the characteristic would not land on this formula at nine points
 at once.
 
+## Whether a cavity would even open, asked of the mesh
+
+The Limits used to say a discrete cavity model would not open one on this mesh because the head
+crosses vapour pressure inside a single time step. That is a claim about one mesh and it is the kind
+of sentence that is easy to write and hard to check, so this checks it: the same fast closure at five
+meshes a factor of two apart, with the vapour limit off so the head is free to go where the
+characteristics put it.
+
+```bash
+python3 -c "from fluidlab import hammer; print(hammer.cavity_mesh_markdown(hammer.cavity_mesh_rows()))"
+```
+```
+<!-- cavity_mesh:start -->
+| reaches | time step | steps below vapour | longest run | flow at the first one | most flow while below |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 20 | 6.00 ms | 115 of 241 | 39 | +0.00 L/s | +0.00 L/s |
+| 40 | 3.00 ms | 233 of 481 | 79 | +0.00 L/s | +0.00 L/s |
+| 80 | 1.50 ms | 467 of 961 | 158 | +0.00 L/s | +0.00 L/s |
+| 160 | 0.75 ms | 933 of 1921 | 316 | +0.00 L/s | +0.00 L/s |
+| 320 | 0.38 ms | 1865 of 3841 | 631 | +0.00 L/s | +0.00 L/s |
+<!-- cavity_mesh:end -->
+```
+
+Two things, and the first one contradicts the sentence that was there. The head does not cross vapour
+pressure for a step and come back: it spends **half the trace** below it - 39 consecutive steps at
+twenty reaches, 631 at three hundred and twenty, 48 to 49% of the run at every mesh, so the share is a
+property of the closure and not of the discretisation. What the mesh does not change is the second
+column that matters: the flow at the valve is zero at every step below vapour, because the valve is
+shut. A cavity model opens on water still arriving at a node that has reached vapour pressure, and
+there is no such step anywhere in this sweep.
+
+So the conclusion the Limits drew is right and the reason it gave was wrong, which is worth saying
+plainly: the absence of column separation here is not a mesh artifact, it is that the closure ends the
+flow before the head arrives at vapour. The unconstrained trough on this line is -318 m, so a model
+that let the head go there would be reporting a pressure no water can have; the vapour limit is what
+stands in for the cavity, and the mesh sweep says a cavity model would have nothing to open on.
+
 ## What the unsteady term does, and what it does not
 
 The Limits say the friction factor is frozen at its steady value, so the decay the wave section shows
@@ -836,10 +873,15 @@ is modelled as one (`air_pocket_m3`, the section above): one lumped gas volume w
 exponent, at the valve and nowhere else, no air distributed along the line, no bubble that travels
 with the flow, and no dissolution. Where the gas would expand past vapour pressure the model stops
 being a pocket and holds the head at vapour, which is the same limit as above - the pocket table
-says which runs hit it. A discrete cavity model would not open one on this
-mesh in any case: on a fast closure the head crosses vapour pressure inside a single time step, by
-which point the flow at that node has reversed, so there is no step in which the pipe is still
-delivering water towards the closed valve. That is why what is here is the limit and not the model. The pump curve's parabola and the missing fittings database are unchanged by any of
+says which runs hit it. A discrete cavity model would not open one here, and the section above
+measures why instead of asserting it: on a fast closure the head at the valve spends half the trace
+below vapour pressure - 39 consecutive steps at twenty reaches, 631 at three hundred and twenty, 48 to
+49% of the run at every mesh - but the flow at that node is zero at every one of those steps, because
+the valve is shut. There is no step in which the pipe is still delivering water towards a node at
+vapour pressure, which is what a cavity opens on. The earlier version of this paragraph said the
+crossing happened inside a single time step; the mesh sweep shows that is not what the code does, and
+the conclusion stands on the flow and not on the timing. That is why what is here is the limit and not
+the model. The pump curve's parabola and the missing fittings database are unchanged by any of
 this. Minor losses are whatever `K` you supply; there is no fittings
 database, and the section above prices that: on the pump case every fitting together is worth about 10%
 of the flow, so a K guessed to within a factor of two moves the answer by a few percent. The pump curve is a
@@ -878,7 +920,7 @@ above the band.
 
 ```text
 fluidlab/        the nine modules
-tests/           102 unittest checks
+tests/           105 unittest checks
 bench.py         every number, figure and table in this README
 figures/         regenerated by bench.py
 results/         bench.json, regenerated by bench.py

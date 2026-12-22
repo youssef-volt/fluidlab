@@ -925,3 +925,25 @@ class TestSecondReservoir(unittest.TestCase):
         text = (root / "README.md").read_text()
         for line in bench.md_two_source(self.case).splitlines():
             self.assertIn(line, text)
+
+class CavityMeshTests(unittest.TestCase):
+    """The Limits' cavity claim, checked against the mesh instead of asserted on one of them."""
+
+    rows = hammer.cavity_mesh_rows(n_reaches=(20, 80, 320))
+
+    def test_the_head_spends_half_the_trace_below_vapour_at_every_mesh(self):
+        for r in self.rows:
+            self.assertGreater(r["share_below"], 0.45, r)
+            self.assertLess(r["share_below"], 0.52, r)
+            self.assertGreater(r["longest_run"], 10, r)
+
+    def test_the_flow_at_the_valve_is_never_positive_while_the_head_is_below_vapour(self):
+        for r in self.rows:
+            self.assertIsNotNone(r["max_flow_below_l_s"], r)
+            self.assertLessEqual(r["max_flow_below_l_s"], 1e-9, r)
+
+    def test_the_readme_quotes_the_mesh_table(self):
+        root = pathlib.Path(__file__).resolve().parent.parent
+        text = (root / "README.md").read_text()
+        for line in hammer.cavity_mesh_markdown(self.rows).splitlines():
+            self.assertIn(line, text)
