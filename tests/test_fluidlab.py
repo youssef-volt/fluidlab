@@ -521,6 +521,39 @@ class TestUnsteadyFriction(unittest.TestCase):
         self.assertGreaterEqual(ratios[-1], ratios[0] - 1e-3, ratios)
         self.assertLess(abs(ratios[-1] - ratios[0]), 0.01, ratios)
 
+    def test_the_two_ways_of_putting_brunone_in_are_not_the_same_model(self):
+        """The slope folding raises the peak by several per cent; the paper's factor by hundredths."""
+        from fluidlab import hammer
+        rows = hammer.unsteady_model_rows(ks=(0.0, 0.05), close_s=(0.02,))
+        base = [r for r in rows if r["unsteady_k"] == 0.0]
+        self.assertAlmostEqual(base[0]["peak_rise_m"], base[1]["peak_rise_m"], places=9)
+        imp = [r for r in rows if r["model"] == "impedance" and r["unsteady_k"] == 0.05][0]
+        bru = [r for r in rows if r["model"] == "brunone" and r["unsteady_k"] == 0.05][0]
+        self.assertGreater(imp["peak_rise_m"] / base[0]["peak_rise_m"] - 1.0, 0.03)
+        self.assertLess(abs(bru["peak_rise_m"] / base[0]["peak_rise_m"] - 1.0), 0.001)
+
+    def test_and_neither_of_them_damps_the_ringing(self):
+        """The Limits said the damping lived in the convective part. It does not: 0.1% on the decay."""
+        from fluidlab import hammer
+        rows = hammer.unsteady_model_rows(ks=(0.0, 0.05), close_s=(0.02,))
+        base = [r for r in rows if r["unsteady_k"] == 0.0][0]
+        for r in rows:
+            if r["unsteady_k"] == 0.05:
+                self.assertLess(abs(r["ratio_2_1"] / base["ratio_2_1"] - 1.0), 0.01, r["model"])
+
+    def test_neither_way_moves_the_wave_speed(self):
+        from fluidlab import hammer
+        for model in ("impedance", "brunone"):
+            rep = hammer.run(120.0, 0.05, 0.008, 60.0, 1000.0, close_s=0.02, unsteady_k=0.05,
+                             unsteady_model=model)
+            self.assertAlmostEqual(rep["period_s"], 4 * 120.0 / 1000.0, delta=0.01, msg=model)
+
+    def test_the_readme_quotes_the_two_model_table(self):
+        from fluidlab import hammer
+        text = (pathlib.Path(__file__).resolve().parent.parent / "README.md").read_text()
+        for line in hammer.unsteady_model_markdown(hammer.unsteady_model_rows()).splitlines():
+            self.assertIn(line, text)
+
     def test_the_readme_quotes_the_unsteady_table_it_measured(self):
         from fluidlab import hammer
         text = (pathlib.Path(__file__).resolve().parent.parent / "README.md").read_text()

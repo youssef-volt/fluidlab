@@ -58,7 +58,8 @@ def run(length_m: float, d: float, q0: float, head_res_m: float, wave_speed: flo
         roughness: float = 4.5e-5, fluid: fluids.Fluid = fluids.WATER_20C,
         p_vapour_m: float = 0.24, unsteady_k: float = 0.0,
         vapour_limit: bool = False, air_pocket_m3: float = 0.0,
-        polytropic_n: float = 1.0, friction: str = "frozen") -> dict:
+        polytropic_n: float = 1.0, friction: str = "frozen",
+        unsteady_model: str = "impedance") -> dict:
     """One closure on a reservoir-pipe-valve line, solved by characteristics.
 
     ``q0`` is the steady flow before the closure and ``head_res_m`` the reservoir head at the
@@ -85,12 +86,41 @@ def run(length_m: float, d: float, q0: float, head_res_m: float, wave_speed: flo
     dx = length_m / n_reaches
     dt = dx / a
     b = a / (fluids.G * area)
-    # Brunone's local-acceleration term folds into the characteristic slope: B' = B (1 + k)
-    bp = b * (1.0 + unsteady_k)
+    if unsteady_model not in ("impedance", "brunone"):
+        raise ValueError("unsteady_model must be 'impedance' or 'brunone'")
+    # Two ways to put Brunone's term in. ``impedance`` folds the local-acceleration half into the
+    # characteristic slope, B' = B (1 + k), which is what this module has always done and which
+    # carries no spatial derivative. ``brunone`` is the form the paper writes: the whole term
+    # multiplies the friction factor,
+    #     f = fs [1 + (k D / (|V| V)) (dV/dt - a dV/dx)],
+    # so both halves are there and the term is dissipative rather than reactive.
+    fold = unsteady_k if unsteady_model == "impedance" else 0.0
+    bp = b * (1.0 + fold)
     if friction not in ("frozen", "local"):
         raise ValueError("friction must be 'frozen' or 'local'")
     f = fluids.friction_factor(q0, d, fluid, roughness)
     r = f * dx / (2.0 * fluids.G * d * area * area)
+
+    def _r_unsteady(i, q):
+        """The resistance at reach i, with Brunone's factor when that model is asked for.
+
+        ``dV/dt`` is the backward difference of this reach's own velocity over one step and ``dV/dx``
+        a centred difference over the neighbours, both from values the previous step already has. The
+        factor can go negative - Brunone's own paper notes it - and a negative friction factor is not
+        a physical object, so it is held at zero, which is the usual fix.
+        """
+        base = r if friction == "frozen" else _r_local(q)
+        if unsteady_model != "brunone" or unsteady_k == 0.0:
+            return base
+        v = q / area
+        if abs(v) < 1e-9:
+            return base
+        dvdt = (q - flow_before[i]) / area / dt
+        lo = max(i - 1, 0)
+        hi = min(i + 1, n_reaches)
+        dvdx = (flow[hi] - flow[lo]) / (area * (hi - lo) * dx)
+        factor = 1.0 + unsteady_k * d / (abs(v) * v) * (dvdt - a * dvdx)
+        return base * max(factor, 0.0)
 
     def _r_local(q):
         """The same resistance, with the factor taken at this node's own flow instead of the
@@ -133,16 +163,17 @@ def run(length_m: float, d: float, q0: float, head_res_m: float, wave_speed: flo
     cavity_volume = 0.0
     cavity_peak_rate = 0.0
 
+    flow_before = list(flow)
     for step in range(1, steps + 1):
         t = step * dt
         cp = [0.0] * (n_reaches + 1)
         cm = [0.0] * (n_reaches + 1)
         for i in range(1, n_reaches + 1):
             ql = flow[i - 1]
-            cp[i] = head[i - 1] + bp * ql - (r if friction == "frozen" else _r_local(ql)) * ql * abs(ql)
+            cp[i] = head[i - 1] + bp * ql - _r_unsteady(i, ql) * ql * abs(ql)
         for i in range(0, n_reaches):
             qr = flow[i + 1]
-            cm[i] = head[i + 1] - bp * qr + (r if friction == "frozen" else _r_local(qr)) * qr * abs(qr)
+            cm[i] = head[i + 1] - bp * qr + _r_unsteady(i, qr) * qr * abs(qr)
 
         new_h = [0.0] * (n_reaches + 1)
         new_q = [0.0] * (n_reaches + 1)
@@ -196,7 +227,7 @@ def run(length_m: float, d: float, q0: float, head_res_m: float, wave_speed: flo
                 new_h[n_reaches] = p_vapour_m
                 limited_steps += 1
 
-        head, flow = new_h, new_q
+        flow_before, head, flow = flow, new_h, new_q
         min_head = min(min_head, head[-1])
         trace.append((t, head[-1], flow[-1]))
 
@@ -368,6 +399,50 @@ def friction_model_markdown(rows) -> str:
             "%.3f" % r["ratio_3_2"] if r["ratio_3_2"] is not None else "-"))
     out.append(FRICTION_END)
     return "\n".join(out)
+
+
+def unsteady_model_rows(ks=UNSTEADY_KS, close_s=(0.02,), length_m: float = 120.0, d: float = 0.05,
+                        q0: float = 0.008, head_res_m: float = 60.0,
+                        wave_speed: float = 1000.0) -> list[dict]:
+    """The same published term put into the model two ways, and what each does to the trace.
+
+    ``impedance`` folds the local-acceleration half into the characteristic slope, B' = B (1 + k).
+    ``brunone`` is the form the paper writes, where the whole term multiplies the friction factor:
+    ``f = fs [1 + (k D / (|V| V)) (dV/dt - a dV/dx)]``, so the convective half is in it as well.
+    Both are run against the same closures and the same coefficient, and the table reports the first
+    peak and the ratio between successive peaks, which is the decay.
+    """
+    rows = []
+    for cs in close_s:
+        for model in ("impedance", "brunone"):
+            for k in ks:
+                rep = run(length_m, d, q0, head_res_m, wave_speed, close_s=cs, unsteady_k=k,
+                          unsteady_model=model)
+                peaks = _peaks(rep["trace"])[:4]
+                amps = [hh - (head_res_m - rep["steady_head_loss_m"]) for _, hh in peaks]
+                rows.append({"close_s": cs, "model": model, "unsteady_k": k,
+                             "peak_rise_m": rep["peak_rise_m"], "period_s": rep["period_s"],
+                             "ratio_2_1": (amps[1] / amps[0]) if len(amps) > 1 and amps[0] else None,
+                             "ratio_3_2": (amps[2] / amps[1]) if len(amps) > 2 and amps[1] else None})
+    return rows
+
+
+def unsteady_model_markdown(rows) -> str:
+    """The table only: the markers live in the README, and a second copy of a marker name silently
+    replaces the older table rather than adding to it."""
+    out = ["| model | Brunone k | peak rise | peak 2 / peak 1 | peak 3 / peak 2 | ringing period |",
+           "| --- | ---: | ---: | ---: | ---: | ---: |"]
+    for r in rows:
+        out.append("| %s | %.2f | %.2f m | %s | %s | %.3f s |" % (
+            r["model"], r["unsteady_k"], r["peak_rise_m"],
+            "%.4f" % r["ratio_2_1"] if r["ratio_2_1"] is not None else "-",
+            "%.4f" % r["ratio_3_2"] if r["ratio_3_2"] is not None else "-",
+            r["period_s"] if r["period_s"] is not None else float("nan")))
+    return "\n".join(out)
+
+
+UNSTEADY_MODEL_START = "<!-- unsteady_model:start -->"
+UNSTEADY_MODEL_END = "<!-- unsteady_model:end -->"
 
 
 def unsteady_markdown(rows) -> str:

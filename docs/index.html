@@ -68,6 +68,13 @@ simply reports it.</p>
 reservoir and the trough goes below the vapour line. Right: the same line closed in 1 s, where the
 peak is a third of the bound and the trough stays in the pipe.</figcaption></figure>
 
+<h2>The unsteady term, put in two ways</h2>
+<p>Brunone's term can be folded into the characteristic slope, which is what this package did first,
+or applied the way the paper writes it, as a factor on the friction factor that carries both the local
+and the convective derivative. They are not the same model: at k = 0.05 the first raises the first peak
+by 20.8 m and the second by 0.13 m, and neither of them damps the ringing.</p>
+<table><thead><tr><th>Model</th><th>Brunone k</th><th>Peak rise (m)</th><th>Peak 2 / peak 1</th><th>Peak 3 / peak 2</th><th>Ringing period (s)</th></tr></thead><tbody><tr><td>impedance</td><td>0.00</td><td>455.80</td><td>0.8617</td><td>0.8818</td><td>0.480</td></tr><tr><td>impedance</td><td>0.01</td><td>459.95</td><td>0.8626</td><td>0.8825</td><td>0.480</td></tr><tr><td>impedance</td><td>0.02</td><td>464.11</td><td>0.8636</td><td>0.8831</td><td>0.480</td></tr><tr><td>impedance</td><td>0.05</td><td>476.58</td><td>0.8663</td><td>0.8850</td><td>0.480</td></tr><tr><td>brunone</td><td>0.00</td><td>455.80</td><td>0.8617</td><td>0.8818</td><td>0.480</td></tr><tr><td>brunone</td><td>0.01</td><td>455.77</td><td>0.8615</td><td>0.8817</td><td>0.480</td></tr><tr><td>brunone</td><td>0.02</td><td>455.75</td><td>0.8614</td><td>0.8816</td><td>0.480</td></tr><tr><td>brunone</td><td>0.05</td><td>455.67</td><td>0.8610</td><td>0.8812</td><td>0.480</td></tr></tbody></table>
+
 <h2>A pocket of air at the valve</h2>
 <p>The wave above is stopped by a rigid valve, and no real valve is that. A pocket of air at the
 valve is a spring, and whether it helps depends on how stiff it is. On this line a pocket of

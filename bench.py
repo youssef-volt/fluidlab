@@ -816,6 +816,20 @@ def md_placement(pc: dict) -> str:
     return "\n".join(lines)
 
 
+def unsteady_model_html() -> str:
+    """The two models' table, as the page's HTML."""
+    rows = []
+    for r in hammer.unsteady_model_rows():
+        rows.append("<tr><td>%s</td><td>%.2f</td><td>%.2f</td><td>%s</td><td>%s</td><td>%.3f</td></tr>"
+                    % (r["model"], r["unsteady_k"], r["peak_rise_m"],
+                       "%.4f" % r["ratio_2_1"] if r["ratio_2_1"] is not None else "-",
+                       "%.4f" % r["ratio_3_2"] if r["ratio_3_2"] is not None else "-",
+                       r["period_s"]))
+    return ("<table><thead><tr><th>Model</th><th>Brunone k</th><th>Peak rise (m)</th>"
+            "<th>Peak 2 / peak 1</th><th>Peak 3 / peak 2</th><th>Ringing period (s)</th></tr></thead>"
+            "<tbody>" + "".join(rows) + "</tbody></table>")
+
+
 def placement_html(pc: dict) -> str:
     rows = []
     for r in pc["rows"]:
@@ -1365,6 +1379,13 @@ simply reports it.</p>
 reservoir and the trough goes below the vapour line. Right: the same line closed in 1 s, where the
 peak is a third of the bound and the trough stays in the pipe.</figcaption></figure>
 
+<h2>The unsteady term, put in two ways</h2>
+<p>Brunone's term can be folded into the characteristic slope, which is what this package did first,
+or applied the way the paper writes it, as a factor on the friction factor that carries both the local
+and the convective derivative. They are not the same model: at k = 0.05 the first raises the first peak
+by 20.8 m and the second by 0.13 m, and neither of them damps the ringing.</p>
+{unsteady_model_html()}
+
 <h2>A pocket of air at the valve</h2>
 <p>The wave above is stopped by a rigid valve, and no real valve is that. A pocket of air at the
 valve is a spring, and whether it helps depends on how stiff it is. On this line a pocket of
@@ -1481,6 +1502,7 @@ def main() -> None:
 
     readme = ROOT / "README.md"
     replace_block(readme, "friction", md_friction(fr))
+    replace_block(readme, "unsteady_model", hammer.unsteady_model_markdown(hammer.unsteady_model_rows()))
     replace_block(readme, "sizing", md_sizing(sc))
     replace_block(readme, "pump", md_pump(pc))
     replace_block(readme, "network", md_network(nc))

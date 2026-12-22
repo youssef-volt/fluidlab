@@ -20,7 +20,7 @@ Requires Python 3.10 or later.
 ```sh
 python -m pip install -r requirements.txt
 python bench.py                                  # figures, tables, docs/index.html
-python -m unittest discover -s tests -v          # 108 checks
+python -m unittest discover -s tests -v          # 112 checks
 ```
 
 The check that these are the numbers the current code produces: clone the repository, run the
@@ -491,13 +491,53 @@ python3 -c "from fluidlab import hammer; print(hammer.unsteady_markdown(hammer.u
 It raises every peak - 1.8% at k = 0.02, 4.6% at 0.05 - and leaves the decay ratio where it was,
 moving it the wrong way in the third figure. That is not an implementation slip: the
 local-acceleration term is reactive, so it acts as added inertia on the column and gives back the
-energy it stores. What actually damps a real line is the other half of Brunone's term, the convective
-part in `a dV/dx`, and Zielke's weighted history of the wall shear, and neither is here.
+energy it stores. What actually damps a real line was said to be the other half of Brunone's term,
+the convective part in `a dV/dx`, and Zielke's weighted history of the wall shear; the subsection
+below puts the convective half in and measures it, and it is not the carrier.
 
 So the knob is in and the honest reading is that it does not fix the decay, which is worth saying
 because the alternative is a coefficient that looks like unsteady friction and quietly raises the
-answer. The Limits entry now says that: what this repository lacks is the dissipative half of unsteady
-friction, not the word.
+answer.
+
+### The same term, put in the way the paper writes it
+
+Brunone's own form does not fold anything into the slope. It multiplies the friction factor,
+
+```
+f = fs [1 + (k D / (|V| V)) (dV/dt - a dV/dx)]
+```
+
+so the convective half in `a dV/dx` is in it as well, and the term is dissipative in form rather than
+reactive. `unsteady_model="brunone"` is that form: both derivatives from the previous step, the
+centred difference for `dV/dx`, and the factor held at zero wherever the expression would make it
+negative, because a negative friction factor is not a physical object. Both models, same line, same
+closures:
+
+<!-- unsteady_model:start -->
+| model | Brunone k | peak rise | peak 2 / peak 1 | peak 3 / peak 2 | ringing period |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| impedance | 0.00 | 455.80 m | 0.8617 | 0.8818 | 0.480 s |
+| impedance | 0.01 | 459.95 m | 0.8626 | 0.8825 | 0.480 s |
+| impedance | 0.02 | 464.11 m | 0.8636 | 0.8831 | 0.480 s |
+| impedance | 0.05 | 476.58 m | 0.8663 | 0.8850 | 0.480 s |
+| brunone | 0.00 | 455.80 m | 0.8617 | 0.8818 | 0.480 s |
+| brunone | 0.01 | 455.77 m | 0.8615 | 0.8817 | 0.480 s |
+| brunone | 0.02 | 455.75 m | 0.8614 | 0.8816 | 0.480 s |
+| brunone | 0.05 | 455.67 m | 0.8610 | 0.8812 | 0.480 s |
+<!-- unsteady_model:end -->
+
+Two things follow, and the second one is a correction to this file. The two ways of putting the same
+published term into the same solver are not the same model: at k = 0.05 the impedance folding raises
+the peak by 20.8 m, 4.6%, while the paper's form moves it by 0.13 m, three hundredths of a percent.
+The ringing period is 0.480 s in every row, so neither is changing the wave speed, and the two
+disagree about the peak because one adds inertia to the column and the other adds loss to it.
+
+And the convective half does not supply the damping either. The decay ratio moves from 0.8617 to
+0.8610 across the whole coefficient range, seven parts in ten thousand, against the impedance form's
+0.8663 - which is the wrong way. So what this file said, that the damping lives in the convective part
+and in Zielke's history, is half wrong now that the convective part is in and measured. What is left
+is Zielke's weighted history of the wall shear, which is still not here, and that is what the Limits
+entry says.
 
 ## The friction factor, frozen and not
 
@@ -893,8 +933,11 @@ cannot. What that solution does not have is the dissipative half of unsteady fri
 factor is frozen at its steady value, so the decay it shows is the decay a steady friction model
 gives, and the section above measures what freezing it is worth by taking it at each node's own flow
 instead: 0.02% on the peak and 0.002 on the decay ratio, so the frozen factor is not the gap, and the section above measures what happens when Brunone's local-acceleration term is added:
-every peak rises by up to 4.6% and the decay ratio does not move, because that term is reactive and
-the damping lives in the convective part and in Zielke's wall-shear history, neither of which is here.
+every peak rises by up to 4.6% and the decay ratio does not move, because that term is reactive. The
+convective half is in now, in the form Brunone's paper writes (`unsteady_model="brunone"`), and the
+section above measures it: it moves the peak by 0.03% and the decay ratio by seven parts in ten
+thousand, so the convective part is not where the damping lives either. What is left is Zielke's
+weighted history of the wall shear, which is not here.
 It also has no column separation. What it has is a vapour-pressure limit (`vapour_limit=True`, the
 sixth column of the table above): the head is held at vapour pressure wherever the unconstrained
 solution would go below it, which turns the -49.9 m trough into 0.24 m without moving the peak. That
@@ -954,7 +997,7 @@ above the band.
 
 ```text
 fluidlab/        the nine modules
-tests/           108 unittest checks
+tests/           112 unittest checks
 bench.py         every number, figure and table in this README
 figures/         regenerated by bench.py
 results/         bench.json, regenerated by bench.py
