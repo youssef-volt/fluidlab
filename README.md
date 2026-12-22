@@ -71,14 +71,13 @@ Colebrook only to say how far the explicit approximation is from the root; the c
 Newton start and never as an answer.
 
 <!-- friction:start -->
-| closure | friction factor | peak rise | trough | peak 2 / peak 1 | peak 3 / peak 2 |
-| ---: | --- | ---: | ---: | ---: | ---: |
-| 5 ms | frozen | 456.69 m | -320.1 m | 0.860 | 0.880 |
-| 5 ms | local | 456.66 m | -319.9 m | 0.859 | 0.878 |
-| 20 ms | frozen | 455.80 m | -319.8 m | 0.862 | 0.882 |
-| 20 ms | local | 455.75 m | -319.5 m | 0.860 | 0.880 |
-| 50 ms | frozen | 453.95 m | -319.1 m | 0.866 | 0.885 |
-| 50 ms | local | 453.86 m | -318.8 m | 0.864 | 0.882 |
+| Flow (L/s) | Velocity (m/s) | Reynolds | f (Colebrook) | f (Swamee-Jain) | Friction head per 100 m (m) | Fittings, K = 2 (m) |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 0.46 | 24160 | 0.02667 | 0.02681 | 0.55 | 0.02 |
+| 2 | 0.92 | 48320 | 0.02374 | 0.02388 | 1.97 | 0.09 |
+| 3 | 1.39 | 72481 | 0.02248 | 0.02263 | 4.19 | 0.20 |
+| 5 | 2.31 | 120801 | 0.02129 | 0.02144 | 11.03 | 0.54 |
+| 8 | 3.70 | 193282 | 0.02051 | 0.02066 | 27.20 | 1.39 |
 <!-- friction:end -->
 
 ![Friction factor against Reynolds number](figures/friction.png)
@@ -511,8 +510,16 @@ this is what the choice is worth on the same line, the same closures.
 ```bash
 python3 -c "from fluidlab import hammer; print(hammer.friction_model_markdown(hammer.friction_model_rows()))"
 ```
-<!-- friction:start -->
-<!-- friction:end -->
+<!-- friction-model:start -->
+| closure | friction factor | peak rise | trough | peak 2 / peak 1 | peak 3 / peak 2 |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 5 ms | frozen | 456.69 m | -320.1 m | 0.860 | 0.880 |
+| 5 ms | local | 456.66 m | -319.9 m | 0.859 | 0.878 |
+| 20 ms | frozen | 455.80 m | -319.8 m | 0.862 | 0.882 |
+| 20 ms | local | 455.75 m | -319.5 m | 0.860 | 0.880 |
+| 50 ms | frozen | 453.95 m | -319.1 m | 0.866 | 0.885 |
+| 50 ms | local | 453.86 m | -318.8 m | 0.864 | 0.882 |
+<!-- friction-model:end -->
 
 Almost nothing. The first peak moves by 0.03 to 0.09 m, which is 0.02% of a 456 m rise, and the decay
 ratios by 0.002, always in the same direction: taking the factor at the local flow damps a little
