@@ -1,4 +1,61 @@
 {
+  "cavity_mesh": [
+    {
+      "reaches": 20,
+      "dt_s": 0.006,
+      "steps": 241,
+      "steps_below": 115,
+      "longest_run": 39,
+      "first_flow_l_s": 0.0,
+      "max_flow_below_l_s": 0.0,
+      "share_below": 0.47717842323651455,
+      "min_head_m": -318.7603459034996
+    },
+    {
+      "reaches": 40,
+      "dt_s": 0.003,
+      "steps": 481,
+      "steps_below": 233,
+      "longest_run": 79,
+      "first_flow_l_s": 0.0,
+      "max_flow_below_l_s": 0.0,
+      "share_below": 0.48440748440748443,
+      "min_head_m": -319.50017077532306
+    },
+    {
+      "reaches": 80,
+      "dt_s": 0.0015,
+      "steps": 961,
+      "steps_below": 467,
+      "longest_run": 158,
+      "first_flow_l_s": 0.0,
+      "max_flow_below_l_s": 0.0,
+      "share_below": 0.48595213319458896,
+      "min_head_m": -319.80294175954066
+    },
+    {
+      "reaches": 160,
+      "dt_s": 0.00075,
+      "steps": 1921,
+      "steps_below": 933,
+      "longest_run": 316,
+      "first_flow_l_s": 0.0,
+      "max_flow_below_l_s": 0.0,
+      "share_below": 0.48568453930244665,
+      "min_head_m": -319.9434535493093
+    },
+    {
+      "reaches": 320,
+      "dt_s": 0.000375,
+      "steps": 3841,
+      "steps_below": 1865,
+      "longest_run": 631,
+      "first_flow_l_s": 0.0,
+      "max_flow_below_l_s": 0.0,
+      "share_below": 0.48555063785472535,
+      "min_head_m": -320.0102611171572
+    }
+  ],
   "friction": {
     "d": 0.0525,
     "label": "DN50",
