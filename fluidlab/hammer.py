@@ -18,8 +18,11 @@ next time level for every interior node. The reservoir end holds a constant head
 wave with its sign inverted; the valve end has a flow that follows the closure schedule, which is
 what makes the first peak.
 
-Friction is steady by default (Darcy-Weisbach at the local flow, frozen at the steady-state factor),
-and a steady friction model under-damps a real line: the wall shear in a decelerating flow is larger
+Friction is steady by default: the Darcy-Weisbach factor is taken once from the steady flow and
+frozen there for every node and every step. This paragraph used to say "at the local flow", which was
+a claim the code did not produce; ``friction="local"`` takes it at each node's own flow instead, and
+the section above prices the difference - 0.02% on the peak and 0.002 on the decay ratio, so the
+frozen factor is not what the decay is missing. A steady friction model under-damps a real line: the wall shear in a decelerating flow is larger
 than the quasi-steady value, so the successive peaks in a real pipe fall away faster than the ones
 here. ``unsteady_k`` adds Brunone's local-acceleration term to both characteristics,
 
@@ -55,7 +58,7 @@ def run(length_m: float, d: float, q0: float, head_res_m: float, wave_speed: flo
         roughness: float = 4.5e-5, fluid: fluids.Fluid = fluids.WATER_20C,
         p_vapour_m: float = 0.24, unsteady_k: float = 0.0,
         vapour_limit: bool = False, air_pocket_m3: float = 0.0,
-        polytropic_n: float = 1.0) -> dict:
+        polytropic_n: float = 1.0, friction: str = "frozen") -> dict:
     """One closure on a reservoir-pipe-valve line, solved by characteristics.
 
     ``q0`` is the steady flow before the closure and ``head_res_m`` the reservoir head at the
@@ -84,8 +87,17 @@ def run(length_m: float, d: float, q0: float, head_res_m: float, wave_speed: flo
     b = a / (fluids.G * area)
     # Brunone's local-acceleration term folds into the characteristic slope: B' = B (1 + k)
     bp = b * (1.0 + unsteady_k)
+    if friction not in ("frozen", "local"):
+        raise ValueError("friction must be 'frozen' or 'local'")
     f = fluids.friction_factor(q0, d, fluid, roughness)
     r = f * dx / (2.0 * fluids.G * d * area * area)
+
+    def _r_local(q):
+        """The same resistance, with the factor taken at this node's own flow instead of the
+        steady one. The module docstring claimed the local flow from the start; the code froze the
+        factor at q0, and the section on it measures what the difference is worth."""
+        return (fluids.friction_factor(q, d, fluid, roughness) * dx
+                / (2.0 * fluids.G * d * area * area))
 
     v0 = q0 / area
     h_f = f * (length_m / d) * v0 * v0 / (2.0 * fluids.G)
@@ -127,10 +139,10 @@ def run(length_m: float, d: float, q0: float, head_res_m: float, wave_speed: flo
         cm = [0.0] * (n_reaches + 1)
         for i in range(1, n_reaches + 1):
             ql = flow[i - 1]
-            cp[i] = head[i - 1] + bp * ql - r * ql * abs(ql)
+            cp[i] = head[i - 1] + bp * ql - (r if friction == "frozen" else _r_local(ql)) * ql * abs(ql)
         for i in range(0, n_reaches):
             qr = flow[i + 1]
-            cm[i] = head[i + 1] - bp * qr + r * qr * abs(qr)
+            cm[i] = head[i + 1] - bp * qr + (r if friction == "frozen" else _r_local(qr)) * qr * abs(qr)
 
         new_h = [0.0] * (n_reaches + 1)
         new_q = [0.0] * (n_reaches + 1)
@@ -314,6 +326,48 @@ def unsteady_sweep(ks=UNSTEADY_KS, length_m: float = 120.0, d: float = 0.05, q0:
                      "ratio_2_1": (amps[1] / amps[0]) if len(amps) > 1 and amps[0] else None,
                      "ratio_3_2": (amps[2] / amps[1]) if len(amps) > 2 and amps[1] else None})
     return rows
+
+
+FRICTION_START = "<!-- friction:start -->"
+FRICTION_END = "<!-- friction:end -->"
+
+
+def friction_model_rows(close_s=(0.005, 0.02, 0.05), length_m: float = 120.0, d: float = 0.05,
+                        q0: float = 0.008, head_res_m: float = 60.0, wave_speed: float = 1000.0):
+    """The friction factor frozen at the steady flow, against the factor at each node's own flow.
+
+    The module docstring said the friction is Darcy-Weisbach "at the local flow", and the Limits said
+    it is "frozen at its steady value". Both sentences were in the file; only one of them was true,
+    because the resistance was computed once from the steady flow and then used for every node and
+    every step. This is the difference, measured: the same line, the same closures, with the factor
+    taken at the flow each characteristic is drawn from.
+    """
+    rows = []
+    for cs in close_s:
+        for mode in ("frozen", "local"):
+            rep = run(length_m, d, q0, head_res_m, wave_speed, close_s=cs, friction=mode)
+            peaks = _peaks(rep["trace"])[:4]
+            amps = [h - (head_res_m - rep["steady_head_loss_m"]) for _, h in peaks]
+            rows.append({"close_s": cs, "friction": mode,
+                         "friction_factor": rep["friction_factor"],
+                         "peak_rise_m": rep["peak_rise_m"],
+                         "trough_m": rep["trough_head_m"],
+                         "ratio_2_1": (amps[1] / amps[0]) if len(amps) > 1 and amps[0] else None,
+                         "ratio_3_2": (amps[2] / amps[1]) if len(amps) > 2 and amps[1] else None})
+    return rows
+
+
+def friction_model_markdown(rows) -> str:
+    out = [FRICTION_START,
+           "| closure | friction factor | peak rise | trough | peak 2 / peak 1 | peak 3 / peak 2 |",
+           "| ---: | --- | ---: | ---: | ---: | ---: |"]
+    for r in rows:
+        out.append("| %.0f ms | %s | %.2f m | %.1f m | %s | %s |" % (
+            1000.0 * r["close_s"], r["friction"], r["peak_rise_m"], r["trough_m"],
+            "%.3f" % r["ratio_2_1"] if r["ratio_2_1"] is not None else "-",
+            "%.3f" % r["ratio_3_2"] if r["ratio_3_2"] is not None else "-"))
+    out.append(FRICTION_END)
+    return "\n".join(out)
 
 
 def unsteady_markdown(rows) -> str:

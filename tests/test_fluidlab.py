@@ -565,9 +565,6 @@ class SecondSourceTest(unittest.TestCase):
             self.assertIn(line, readme, line)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class TestTheAirPocket(unittest.TestCase):
     """A gas volume at the valve, and the three things that make it a model rather than a knob."""
@@ -947,3 +944,35 @@ class CavityMeshTests(unittest.TestCase):
         text = (root / "README.md").read_text()
         for line in hammer.cavity_mesh_markdown(self.rows).splitlines():
             self.assertIn(line, text)
+
+
+class TestTheFrictionFactor(unittest.TestCase):
+    """Frozen at the steady flow or taken at the local one, and what the choice is worth."""
+
+    @classmethod
+    def setUpClass(cls):
+        from fluidlab import hammer
+        cls.rows = hammer.friction_model_rows(close_s=(0.02,))
+
+    def test_the_two_friction_models_agree_on_the_peak_to_a_few_centimetres(self):
+        by = {r["friction"]: r for r in self.rows}
+        self.assertLess(abs(by["local"]["peak_rise_m"] - by["frozen"]["peak_rise_m"]), 0.2,
+                        by)
+        self.assertGreater(by["frozen"]["peak_rise_m"], 400.0, by["frozen"])
+
+    def test_and_the_local_factor_damps_a_little_more(self):
+        by = {r["friction"]: r for r in self.rows}
+        self.assertLess(by["local"]["ratio_2_1"], by["frozen"]["ratio_2_1"], by)
+        self.assertLess(abs(by["local"]["ratio_2_1"] - by["frozen"]["ratio_2_1"]), 0.01, by)
+
+    def test_the_readme_quotes_the_friction_table(self):
+        from fluidlab import hammer
+        root = pathlib.Path(__file__).resolve().parent.parent
+        text = (root / "README.md").read_text()
+        for line in hammer.friction_model_markdown(
+                hammer.friction_model_rows(close_s=(0.02,))).splitlines():
+            self.assertIn(line, text)
+
+
+if __name__ == "__main__":
+    unittest.main()
