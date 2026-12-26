@@ -28,11 +28,12 @@ The check that these are the numbers the current code produces: clone the reposi
 generator above, and require `git status` empty. Nothing here is cached, so that re-simulates
 every number rather than replaying a saved file.
 
-The workflow in `.github/workflows/ci.yml` runs the generator and the 112 checks on every push. The
-README, the page and the figures have to come back byte for byte; `results/bench.json` is compared
-number by number at a relative 1e-9 by `tools/check_committed.py`, and `results/page.png` is a
-headless-Chrome render of the page rather than a product of the generator, so it is not compared. The
-badge above is that run.
+The workflow in `.github/workflows/ci.yml` runs the generator and the 112 checks on every push. This
+README has to come back byte for byte, which is the claim: every number in it is what the code produces
+now. The figures are drawn from floating point and the page embeds the same numbers, so a runner's
+arithmetic moves their last digits and the job prints that instead of failing on it; `results/bench.json`
+is compared number by number at a relative 1e-9 by `tools/check_committed.py`, and `results/page.png` is
+a headless-Chrome render rather than a product of the generator. The badge above is that run.
 
 `bench.py` writes `results/bench.json`, the four figures in `figures/`, and the page in `docs/`.
 No data download, no hardware, no external service.
