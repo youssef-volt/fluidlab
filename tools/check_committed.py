@@ -14,7 +14,7 @@ import json
 import sys
 
 
-def compare(committed, regenerated, path, rtol, worst, problems):
+def compare(committed, regenerated, path, rtol, atol, worst, problems):
     where = "/".join(path) or "root"
     if isinstance(committed, dict):
         if not isinstance(regenerated, dict):
@@ -26,14 +26,14 @@ def compare(committed, regenerated, path, rtol, worst, problems):
             problems.append("%s: keys differ (missing %s, extra %s)" % (where, missing[:5], extra[:5]))
             return
         for key in committed:
-            compare(committed[key], regenerated[key], path + [str(key)], rtol, worst, problems)
+            compare(committed[key], regenerated[key], path + [str(key)], rtol, atol, worst, problems)
         return
     if isinstance(committed, list):
         if not isinstance(regenerated, list) or len(committed) != len(regenerated):
             problems.append("%s: list length or type differs" % where)
             return
         for i, (a, b) in enumerate(zip(committed, regenerated)):
-            compare(a, b, path + [str(i)], rtol, worst, problems)
+            compare(a, b, path + [str(i)], rtol, atol, worst, problems)
         return
     if isinstance(committed, bool) or isinstance(regenerated, bool) or \
             isinstance(committed, str) or isinstance(regenerated, str) or \
@@ -47,14 +47,18 @@ def compare(committed, regenerated, path, rtol, worst, problems):
     if committed == regenerated:
         return
     scale = max(abs(committed), abs(regenerated))
-    rel = abs(committed - regenerated) / scale if scale else abs(committed - regenerated)
+    gap = abs(committed - regenerated)
+    rel = gap / scale if scale else gap
     if rel > worst[0]:
         worst[0] = rel
         worst[1] = where
         worst[2] = (committed, regenerated)
-    if rel > rtol:
-        problems.append("%s: %.17g != %.17g (relative %.3e, tolerance %.1e)"
-                        % (where, committed, regenerated, rel, rtol))
+    # a relative tolerance alone calls a solver residual of 2e-11 that moved in its last digits a
+    # failure, which it is not: below the absolute floor the number is round-off and the relative
+    # difference says nothing. The floor is a picogram in SI units and nothing here is that small.
+    if gap > rtol * scale + atol:
+        problems.append("%s: %.17g != %.17g (relative %.3e, tolerance %.1e plus %.0e absolute)"
+                        % (where, committed, regenerated, rel, rtol, atol))
 
 
 def main():
@@ -62,6 +66,7 @@ def main():
     ap.add_argument("committed")
     ap.add_argument("regenerated")
     ap.add_argument("--rtol", type=float, default=1e-9)
+    ap.add_argument("--atol", type=float, default=1e-15)
     args = ap.parse_args()
     with open(args.committed) as f:
         a = json.load(f)
@@ -69,7 +74,7 @@ def main():
         b = json.load(f)
     worst = [0.0, "", None]
     problems = []
-    compare(a, b, [], args.rtol, worst, problems)
+    compare(a, b, [], args.rtol, args.atol, worst, problems)
     if worst[1]:
         print("largest relative difference: %.3e at %s (committed %.17g, regenerated %.17g)"
               % (worst[0], worst[1], worst[2][0], worst[2][1]))

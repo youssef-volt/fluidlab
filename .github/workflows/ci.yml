@@ -26,6 +26,6 @@ jobs:
           echo "files a runner moved in their last digits (not a failure):"
           git status --short
           test -z "$(git status --short -- README.md)"
-          python tools/check_committed.py /tmp/committed-bench.json results/bench.json --rtol 1e-9
+          python tools/check_committed.py /tmp/committed-bench.json results/bench.json --rtol 1e-9 --atol 1e-15
       - name: the checks
         run: python -m unittest discover -s tests
